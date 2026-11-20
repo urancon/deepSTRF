@@ -26,7 +26,7 @@ from typing import Optional
 
 import torch
 
-from deepSTRF.metrics.performance import _EPS, _between_stim_sp, _between_stim_sums
+from deepSTRF.metrics.performance import _EPS, _between_stim_sums, _concat_sp
 
 __all__ = ["StreamingCorrcoef"]
 
@@ -116,7 +116,7 @@ class StreamingCorrcoef:
             N = pred.shape[1]
             z = lambda: torch.zeros(N, dtype=torch.float64, device=pred.device)
             self._n, self._sp, self._sg, self._spp, self._sgg, self._spg = (z() for _ in range(6))
-            self._w, self._wsp, self._wnp = z(), z(), z()
+            self._w, self._wsp, self._wnp, self._usp = z(), z(), z(), z()
             self._btw = [z() for _ in range(5)]   # between-stimulus SP sums
         for acc, s in zip((self._n, self._sp, self._sg, self._spp, self._sgg, self._spg), sums):
             acc += s
@@ -134,6 +134,7 @@ class StreamingCorrcoef:
                     self._w[sl] += tv_b.sum(0)
                     self._wsp[sl] += torch.where(ok, tv_b * sp_b, zero).sum(0)
                     self._wnp[sl] += torch.where(ok, tv_b * np_b, zero).sum(0)
+                    self._usp[sl] += torch.where(ok, sp_b, zero).sum(0)
                     for acc, v in zip(self._btw, _between_stim_sums(responses[b:b + 1, sl])):
                         acc[sl] += v
 
@@ -149,19 +150,21 @@ class StreamingCorrcoef:
         vp = self._spp - self._sp ** 2 / n1
         vg = self._sgg - self._sg ** 2 / n1
         enough = n >= 2
+        # corrcoef: NaN if sqrt(sum_c p^2 * sum_c g^2) < eps (as _pearson_1d)
+        den = torch.sqrt((vp * vg).clamp(min=0))
+        raw = torch.where(enough & (den >= _EPS), cov / den.clamp(min=_EPS), nan)
         if self.method is None or self._r_max <= 1:
-            # corrcoef: NaN if sqrt(sum_c p^2 * sum_c g^2) < eps (as _pearson_1d)
-            den = torch.sqrt((vp * vg).clamp(min=0))
-            ok = enough & (den >= _EPS)
-            return torch.where(ok, cov / den.clamp(min=_EPS), nan).float()
+            return raw.float()
         # Schoppe: cov / sqrt(var_p * SP), Bessel-corrected cov and var (n - 1)
         q = self._w > 0
-        # per-stimulus SP + the between-stimulus part (cov and var run over all stimuli)
-        sp = torch.where(q, self._wsp / self._w.clamp(min=1) + _between_stim_sp(*self._btw), nan)
+        # signal power of the concatenated stimuli (cov and var run over all stimuli)
+        sp = torch.where(q, _concat_sp(self._w, self._wsp, self._usp, self._btw), nan)
         np_ = torch.where(q, self._wnp / self._w.clamp(min=1), nan)
         nb = (n - 1).clamp(min=1)
         var_p = vp / nb
         no_signal = sp <= self.sp_rel_threshold * (sp + np_)
         ok = enough & torch.isfinite(sp) & (sp > 0) & ~no_signal & (var_p >= _EPS)
         out = (cov / nb) / torch.sqrt((var_p * sp).clamp(min=_EPS))
-        return torch.where(ok, out, nan).float()
+        out = torch.where(ok, out, nan)
+        # no stimulus with >= 2 repeats: CCmax taken as 1 (conservative), i.e. the raw cc
+        return torch.where(q, out, raw).float()

@@ -297,6 +297,25 @@ def _between_stim_sp(W, S1, S2, Sv, Sv2) -> torch.Tensor:
                        torch.zeros_like(W))
 
 
+def _concat_sp(sum_w: torch.Tensor, sum_w_sp: torch.Tensor, sum_sp: torch.Tensor,
+               btw: Tuple[torch.Tensor, ...]) -> torch.Tensor:
+    """Signal power of the concatenated stimuli, ``(N,)``, ddof = 1 over all ``W`` valid bins.
+
+    ``sum_w = sum_b T_b``, ``sum_w_sp = sum_b T_b SP_b`` and ``sum_sp = sum_b SP_b`` over the
+    qualifying (stim, neuron) cells; ``btw`` the :func:`_between_stim_sums`. The ddof = 1
+    variance over the concatenation splits exactly as
+    ``(W - 1) var = sum_b (T_b - 1) var_b + sum_b T_b (m_b - m)^2``, so the per-stimulus SP
+    (computed with ddof = 1 over its own ``T_b`` bins) is weighted by ``T_b - 1``, and the
+    between-stimulus term by ``W``, both over ``W - 1``. With equal repeats this matches
+    Schoppe et al. 2016 on the concatenated responses in expectation (weighting by ``T_b``
+    instead biases cc_norm down by about ``(1 - between share) / (2 T)``, ~1 % on 20-bin clips).
+    """
+    W = sum_w.double()
+    within = sum_w_sp.double() - sum_sp.double()                    # sum_b (T_b - 1) SP_b
+    sp = (within + W * _between_stim_sp(*btw)) / (W - 1).clamp(min=1)
+    return torch.where(W > 1, sp, torch.full_like(sp, float("nan")))
+
+
 def _sahani_linden_per_neuron(
     responses: torch.Tensor,
     valid: torch.Tensor,
@@ -562,8 +581,9 @@ def _pooled_ccmax_per_neuron(
     ``R_b // 2`` repeats (one repeat left out when ``R_b`` is odd), builds the two half
     PSTHs, and correlates them over all valid ``(stim, time)`` bins, as ``corrcoef`` does
     for the prediction. ``CCmax = sqrt(2 rho / (1 + rho))`` with ``rho`` the mean over
-    iterations. Every half holds half of its stimulus's repeats, so Spearman-Brown holds
-    with unequal (even) repeat counts. Stimuli with fewer than 2 valid repeats or bins are
+    iterations, stepped up to the full PSTH with a generalised Spearman-Brown (each stimulus
+    with its own repeat count, odd counts and single-repeat stimuli included; assumes the
+    per-trial noise variance is the same across stimuli). Stimuli with fewer than 2 valid repeats or bins are
     left out. A split with one constant half counts as ``rho = 0``; a neuron whose halves
     are always both constant (silent), or with ``rho <= 0``, gets NaN.
 
@@ -602,7 +622,23 @@ def _pooled_ccmax_per_neuron(
     k = informative.sum(0)
     rho = torch.where(k > 0, (rho_i * informative).sum(0) / k.clamp(min=1),
                       torch.full((N,), float("nan"), dtype=torch.float64))
-    ccmax = torch.where(rho > 0, torch.sqrt(2 * rho / (1 + rho).clamp(min=_EPS)),
+    # Generalised Spearman-Brown. The half PSTHs hold h_b = R_b // 2 repeats of each split
+    # stimulus, the PSTH the prediction is scored against holds all R_b (odd R_b: one more
+    # than 2 h_b; R_b = 1 stimuli: not split at all). With the noise variance per trial the
+    # same across stimuli, rho = SP / (SP + NP_half) and the PSTH noise is NP = c * NP_half,
+    # c = mean over PSTH bins of 1 / R_b divided by mean over split bins of 1 / h_b, so
+    # CCmax^2 = SP / (SP + NP) = rho / (rho + c (1 - rho)). Even R_b everywhere: c = 1/2,
+    # the usual sqrt(2 rho / (1 + rho)).
+    Tv = v.any(dim=-2).sum(-1).double()                               # (B, N)
+    Rd = Rv.double()
+    in_psth = (Rv >= 1) & (Tv >= 1)
+    inv_full = torch.where(in_psth, Tv / Rd.clamp(min=1), torch.zeros_like(Tv)).sum(0) / \
+        torch.where(in_psth, Tv, torch.zeros_like(Tv)).sum(0).clamp(min=1)
+    hb = (Rv // 2).double()
+    inv_half = torch.where(ok_bt, Tv / hb.clamp(min=1), torch.zeros_like(Tv)).sum(0) / \
+        torch.where(ok_bt, Tv, torch.zeros_like(Tv)).sum(0).clamp(min=1)
+    c = inv_full / inv_half.clamp(min=_EPS)
+    ccmax = torch.where(rho > 0, torch.sqrt(rho / (rho + c * (1 - rho)).clamp(min=_EPS)),
                         torch.full_like(rho, float("nan")))
     return ccmax.to(responses.dtype)
 
@@ -699,15 +735,34 @@ def normalized_corrcoef(
         return corrcoef(pred, psth, mask=mask, reduction=reduction)
 
     if method == "schoppe":
-        sp, np_ = _sahani_linden_per_neuron(responses, valid_resp)   # (N,)
-        # cov and var below run over the concatenated stimuli: add the between-stimulus
-        # part of the signal power, which the per-stimulus SP leaves out
+        # cov and var below run over the concatenated stimuli: the signal power is that of
+        # the concatenation (per-stimulus SP + the between-stimulus part, Bessel-consistent)
         r = torch.where(valid_resp, responses, responses.new_full((), float("nan")))
-        sp = sp + _between_stim_sp(*_between_stim_sums(r)).to(sp.dtype)
         N = pred.shape[1]
+        sum_w = torch.zeros(N, dtype=torch.float64)
+        sum_w_sp = torch.zeros(N, dtype=torch.float64)
+        sum_w_np = torch.zeros(N, dtype=torch.float64)
+        sum_sp = torch.zeros(N, dtype=torch.float64)
+        for b in range(r.shape[0]):
+            sp_b, np_b, tv_b = _per_stim_sp_np(r[b], valid_resp[b])
+            ok = tv_b > 0
+            z = torch.zeros((), dtype=torch.float64)
+            sum_w += tv_b.double()
+            sum_w_sp += torch.where(ok, tv_b * sp_b, z.to(sp_b.dtype)).double()
+            sum_w_np += torch.where(ok, tv_b * np_b, z.to(np_b.dtype)).double()
+            sum_sp += torch.where(ok, sp_b, z.to(sp_b.dtype)).double()
+        sp = _concat_sp(sum_w, sum_w_sp, sum_sp, _between_stim_sums(r)).to(pred.dtype)
+        np_ = (sum_w_np / sum_w.clamp(min=1)).to(pred.dtype)
+        # no stimulus with >= 2 repeats: no ceiling can be estimated, CCmax taken as 1
+        # (conservative), i.e. the raw correlation
+        single = sum_w == 0
+        cc_raw = corrcoef(pred, psth, mask=mask, reduction="none") if bool(single.any()) else None
         nan = pred.new_full((), float("nan"))
         out = []
         for n in range(N):
+            if bool(single[n]):
+                out.append(cc_raw[n])
+                continue
             v_n = valid_psth[:, n, ...]
             if int(v_n.sum().item()) < 2:
                 out.append(nan)
@@ -732,6 +787,10 @@ def normalized_corrcoef(
         ccmax = _pooled_ccmax_per_neuron(r, ccmax_iters)                # (N,)
         cc_raw = corrcoef(pred, psth, mask=mask, reduction="none")     # (N,)
         cc_norm = cc_raw / ccmax
+        # no stimulus with >= 2 repeats: CCmax taken as 1 (conservative), i.e. the raw cc
+        vr = valid_resp.any(dim=-1)
+        multi = ((vr.sum(-1) >= 2) & (valid_resp.any(dim=-2).sum(-1) >= 2)).any(dim=0)
+        cc_norm = torch.where(multi, cc_norm, cc_raw)
         return reduce_over_neurons(cc_norm, reduction)
 
     raise ValueError(
