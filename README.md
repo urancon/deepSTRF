@@ -99,25 +99,34 @@ print(f"CCraw = {cc:.3f}   CCnorm = {cc_norm:.3f}")
 
 ## 🤖 Train a model
 
-The opt-in `Fitter` wraps the canonical training loop (loss + early stop + best-checkpoint selection) in ~10 lines of user code:
+The opt-in `Fitter` wraps the canonical training loop (loss, early stopping, best-on-validation checkpoint) in a few lines. Continuing from the quickstart above (`ds` is the NS1 dataset):
 
 ```python
-from torch.optim import Adam
+from torch.optim import AdamW
+from torch.utils.data import DataLoader, Subset
+from deepSTRF.models.audio import StateNet
 from deepSTRF.training import Fitter
-from deepSTRF.metrics import mse_loss, normalized_corrcoef
+from deepSTRF.utils import neural_collate
 
+# NS1 has 20 stimuli: 14 for training, 3 for validation, 3 for test
+def loader(stims, shuffle=False):
+    return DataLoader(Subset(ds, list(stims)), batch_size=1, shuffle=shuffle,
+                      collate_fn=neural_collate)
+train_loader, val_loader, test_loader = loader(range(14), True), loader(range(14, 17)), loader(range(17, 20))
+
+model = StateNet(n_frequency_bands=ds.F, out_neurons=ds.n_selected)
 fitter = Fitter(
-    model=model,
-    optimizer=Adam(model.parameters(), lr=1e-3),
-    train_loader=train_loader,
-    val_loader=val_loader,
-    loss_fn=mse_loss,
-    val_metrics={
-        'cc_norm': lambda pred, resp: normalized_corrcoef(pred, resp, method='schoppe', reduction='mean'),
-    },
+    model, train_loader, val_loader,
+    optimizer=AdamW(model.parameters(), lr=1e-3),
+    patience=15,              # stop after 15 epochs without a better val_cc_norm
+    ckpt_path="best.pt",      # restore the best-on-validation weights at the end
 )
-fitter.fit(num_epochs=50)
+history = fitter.fit()
+test = fitter.evaluate(test_loader)          # per-neuron 'cc' and 'cc_norm' tensors
+print(f"test CCnorm = {test['cc_norm'].nanmean():.3f}")
 ```
+
+Without `ckpt_path`, the model keeps the weights of the last epoch, up to `patience` epochs past the validation optimum. The loss (`mse_loss` by default), the validation metrics, the device and learning-rate scheduling are all arguments of `Fitter`.
 
 For custom loops (mixed precision, multi-GPU, curricula, ...), the canonical three-line PyTorch loop documented in [`metrics_paradigm.md` §7](https://deepstrf.readthedocs.io/en/latest/_source/md/metrics_paradigm.html) stays a one-liner thanks to the metrics API. See the [Fitter docs](https://deepstrf.readthedocs.io/en/latest/_source/md/fitter.html) for hooks and design rationale.
 
