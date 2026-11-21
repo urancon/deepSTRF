@@ -321,3 +321,53 @@ def test_select_pop_by_nrn_attr_tolerates_mixed_schemas():
     # filter by a key that NO neuron has -> empty result, no KeyError
     selected_none = c.select_pop_by_nrn_attr("nonexistent_key", "anything")
     assert selected_none == []
+
+
+def test_concat_keeps_neuron_selection():
+    """A neuron selection made on a source survives pooling, shifted by its offset."""
+    from deepSTRF.utils.data import concat_neural_datasets
+
+    a = _fake_audio_dataset(N=4, S=3)
+    b = _fake_audio_dataset(N=3, S=2)
+    a.select_population([1, 3])
+    c = concat_neural_datasets([a, b])
+
+    # a contributes its 2 selected neurons, b (no selection) all 3 of its own
+    assert c.I == [1, 3, 4, 5, 6]
+    assert c.n_selected == 5
+    assert len(c[0]["responses"]) == 5
+    # the full grid is still there
+    c.reset_pop_selection()
+    assert c.n_selected == 7
+
+
+def test_concat_selection_on_second_source_and_add_sugar():
+    """Selection on a later source is offset correctly, also through ``a + b``."""
+    a = _fake_audio_dataset(N=2, S=2)
+    b = _fake_audio_dataset(N=3, S=2)
+    b.select_population([0, 2])
+    c = a + b
+    assert c.I == [0, 1, 2, 4]
+
+
+def test_concat_without_selection_leaves_selection_empty():
+    """No source selection -> no selection on the output (all neurons, all stims)."""
+    from deepSTRF.utils.data import concat_neural_datasets
+
+    c = concat_neural_datasets([_fake_audio_dataset(N=2, S=2), _fake_audio_dataset(N=3, S=2)])
+    assert c.I == []
+    assert c.S_sel is None
+
+
+def test_concat_keeps_stim_selection():
+    """A stim selection made on a source survives pooling, shifted by its offset."""
+    from deepSTRF.utils.data import concat_neural_datasets
+
+    a = _fake_audio_dataset(N=2, S=3)
+    b = _fake_audio_dataset(N=2, S=4)
+    b.select_stims([1, 3])
+    c = concat_neural_datasets([a, b])
+    assert c.S_sel == [0, 1, 2, 4, 6]
+    assert len(c) == 5
+    c.reset_stim_selection()
+    assert len(c) == 7
