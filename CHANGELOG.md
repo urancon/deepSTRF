@@ -9,6 +9,10 @@ While the version is `0.x`, the public API may still change between minor releas
 ## [Unreleased]
 
 ### Added
+- **`deepSTRF.models.audio.encoding`**: the encoders (`AudioEncodingModel`,
+  Linear, LN, NRF, DNet, ConvNet2D, Transformer, StateNet, ICNet) in one
+  namespace, mirroring `deepSTRF.models.audio.decoding`. Same classes as the
+  flat `deepSTRF.models.audio`, which keeps working.
 - **Decoding API: reconstruct the sound from neural activity.**
   `AudioDecodingModel` (base class: implement `decode()`, mapping `(B, N, T)`
   activity to a `(B, 1, F, T)` spectrogram), `WienerFilter` (lagged linear

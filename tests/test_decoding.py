@@ -234,3 +234,18 @@ def test_in_neurons_keyword_and_deprecated_n_neurons(tmp_path):
         warnings.simplefilter("error")
         re = WienerFilter.from_pretrained(str(tmp_path / "w"))
     assert re.N_in == 7
+
+
+def test_encoding_and_decoding_namespaces():
+    """models.audio.encoding / .decoding expose the same classes as the flat models.audio,
+    split by direction."""
+    import deepSTRF.models.audio as flat
+    from deepSTRF.models.audio import decoding, encoding
+    assert set(encoding.__all__) | {"AudioDecodingModel", "WienerFilter", "MeanTargetBaseline"} \
+        == set(flat.__all__)
+    for name in encoding.__all__:
+        assert getattr(encoding, name) is getattr(flat, name)
+        assert getattr(getattr(encoding, name), "direction", "encoding") == "encoding"
+    for name in ("AudioDecodingModel", "WienerFilter", "MeanTargetBaseline"):
+        assert getattr(decoding, name) is getattr(flat, name)
+        assert getattr(decoding, name).direction == "decoding"
