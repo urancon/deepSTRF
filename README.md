@@ -171,7 +171,7 @@ Current top model on each dataset. Want to claim the podium? Open a PR with a re
 
 ## 📚 Datasets included
 
-> **CRCNS downloads moved (June 2026).** CRCNS.org now hosts its data on AWS and has retired the NERSC download portal. deepSTRF 0.1.0 still downloads from the old portal, so `download=True` fails for the CRCNS datasets (AA1, AA2, AA4, AC1). The fix, which downloads from `download.crcns.org`, is on `develop` (`pip install git+https://github.com/urancon/deepSTRF.git@develop`) and will ship in the next release. Data you have already downloaded is not affected. CRCNS datasets need a free [CRCNS account](https://crcns.org/register): set `CRCNS_USERNAME` / `CRCNS_PASSWORD`, or pass `username=` / `password=`.
+> **CRCNS downloads moved (June 2026).** CRCNS.org now hosts its data on AWS and has retired the NERSC download portal. deepSTRF 0.1.1 and later download from `download.crcns.org`; with 0.1.0, `download=True` fails for the CRCNS datasets, so upgrade (`pip install -U deepSTRF`). CRCNS datasets need a free [CRCNS account](https://crcns.org/register): set `CRCNS_USERNAME` / `CRCNS_PASSWORD`, or pass `username=` / `password=`.
 
 deepSTRF wraps publicly available recordings — please cite the original authors when you use them. See each dataset page on the [docs](https://deepstrf.readthedocs.io/) for details and download instructions.
 

@@ -10,12 +10,11 @@ instructions on how to obtain the data (auto-download where possible).
 
 ```{note}
 **CRCNS downloads moved (June 2026).** CRCNS.org now hosts its data on AWS and
-has retired the NERSC download portal. deepSTRF 0.1.0 still downloads from the
-old portal, so `download=True` fails for the CRCNS datasets (AA1, AA2, AA4,
-AC1). The fix, which downloads from `download.crcns.org`, is on `develop` and
-will ship in the next release. Data you have already downloaded is not
-affected. CRCNS datasets need a free [CRCNS account](https://crcns.org/register):
-set `CRCNS_USERNAME` / `CRCNS_PASSWORD`, or pass `username=` / `password=`.
+has retired the NERSC download portal. deepSTRF 0.1.1 and later download from
+`download.crcns.org`; with 0.1.0, `download=True` fails for the CRCNS datasets,
+so upgrade (`pip install -U deepSTRF`). CRCNS datasets need a free
+[CRCNS account](https://crcns.org/register): set `CRCNS_USERNAME` /
+`CRCNS_PASSWORD`, or pass `username=` / `password=`.
 ```
 
 (licenses-and-terms-of-use)=
