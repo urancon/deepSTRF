@@ -362,9 +362,10 @@ Frontiers in Computational Neuroscience 10:10.
 
 ```text
 CCnorm_n = cov(pred_n, psth_n) / sqrt( var(pred_n) · SP_n )
-SP_n     = sum_b w_b · SP_{b,n}                                  (within stims, §6.5)
-         + sum_b w_b · (m_{b,n} − m_n)²  −  sum_b w_b (1 − w_b) · v_{b,n}   (between stims)
-w_b      = T_b / sum_b T_b
+SP_n     = [ sum_b (T_b − 1) · SP_{b,n}                                       (within stims, §6.5)
+           + W · ( sum_b w_b · (m_{b,n} − m_n)²  −  sum_b w_b (1 − w_b) · v_{b,n} ) ]   (between stims)
+           / (W − 1)
+W        = sum_b T_b,   w_b = T_b / W
 ```
 
 where `pred_n`, `psth_n` are the 1-D vectors of valid `(b, t)` positions
@@ -374,7 +375,8 @@ Schoppe et al., where all three terms are computed on one response
 vector. It has two parts:
 
 - the Sahani–Linden signal power **within** each stim (§6.5),
-  length-weighted across stims;
+  computed with ddof = 1 over the stim's own `T_b` bins and therefore
+  weighted by `T_b − 1`;
 - the noise-corrected variance of the stims' **mean** responses:
   `m_{b,n}` is the mean of the PSTH on stim `b`, `m_n` their
   length-weighted mean, and `v_{b,n}` the noise variance of `m_{b,n}`
@@ -384,8 +386,15 @@ vector. It has two parts:
 Each part uses each stim's own repeat count, so stims may have different
 numbers of repeats (where Schoppe's formula on the concatenated trials is
 undefined); with equal repeats the result equals Schoppe's up to
-finite-sample terms. Both parts weight a stim by its length `T_b`, like
-the concatenated `cov` and `var` (§11).
+finite-sample terms. The weights come from the exact split of the ddof = 1
+variance of the concatenated series,
+`(W − 1) · var = sum_b (T_b − 1) · var_b + sum_b T_b · (m_b − m)²`, so
+`SP_n` is on the same footing as the Bessel-corrected `cov` and
+`var(pred)` (§11). Weighting the within-stim part by `T_b` instead biased
+`CCnorm` down by about `(1 − between-stim share) / (2 T)`: ~1% on
+10–30-bin clips (fixed 2026-12). Only stims with at least 2 valid repeats
+enter `SP_n` (`W` counts their bins); single-repeat stims still enter
+`cov` and `var(pred)`.
 
 Without the between-stims part, `cov` and `var(pred)` see the
 differences in mean response between stims but `SP_n` does not, and a
@@ -411,8 +420,9 @@ by Schoppe et al. 2016.
 
 ```text
 CCnorm_n = corr(pred_n, psth_n) / CCmax_n
-CCmax_n  = sqrt( 2 · ρ_half_n / (1 + ρ_half_n) )                       (Spearman–Brown)
+CCmax_n  = sqrt( ρ_half_n / (ρ_half_n + c_n · (1 − ρ_half_n)) )        (generalised Spearman–Brown)
 ρ_half_n = mean over splits of corr( psth_half1_n, psth_half2_n )       (over the concatenated stims)
+c_n      = mean over PSTH bins of 1 / R_b  /  mean over split bins of 1 / (R_b // 2)
 ```
 
 Each of `ccmax_iters=126` random splits divides every stim's own valid
@@ -422,10 +432,15 @@ then strung together across stims and correlated over all valid
 differences in mean response between stims enter both (as for
 `'schoppe'`, §6.4; a per-stim CCmax averaged across stims scored a
 perfect prediction ~1.1, fixed 2026-10-29). Every half holds half of its
-stim's repeats, so the Spearman–Brown step holds with unequal (even)
-repeat counts. With an odd `R_b`, one repeat is left out of each split:
-the ceiling then describes a PSTH of `R_b − 1` repeats and `CCnorm` is
-slightly overestimated (~+1% in the tests with `R_b` = 3 and 5).
+stim's repeats. The half PSTHs hold `R_b // 2` repeats, the scored PSTH
+all `R_b`: with odd `R_b` one repeat is left out of each split, and a
+single-repeat stim is in the PSTH but not split. The factor `c_n` (the
+ratio of the PSTH and half-PSTH noise variances, assuming the per-trial
+noise variance is the same across stims) steps the ceiling up to the PSTH
+that is actually scored. With even repeats everywhere `c_n = 1/2` and the
+formula is the usual `sqrt(2 ρ / (1 + ρ))`; the old fixed step
+overestimated `CCnorm` by +1.8% at `R_b` = 5 and +5.5% at `R_b` = 3
+(fixed 2026-12).
 Splits are drawn with a fixed seed. Stims with fewer than 2 valid
 repeats are left out of `CCmax`. Silent responses:
 
@@ -441,11 +456,14 @@ denominator of `normalized_corrcoef`.
 
 #### Single-trial degenerate case
 
-When `R = 1` (or every cell of `responses[..., n, :, :]` has only one
-valid repeat after masking), the noise-correction factor is undefined:
-both `SP_n` and `CCmax_n` would require ≥ 2 trials. In that case
-`normalized_corrcoef` returns the raw `corrcoef(pred, psth)` for that
-neuron. This is a *worst-case* assumption: with no information about
+When a neuron has no stim with at least 2 valid repeats (`R = 1`
+everywhere, or every one of its stims down to one valid repeat after
+masking), the noise-correction factor is undefined: both `SP_n` and
+`CCmax_n` would require ≥ 2 trials. In that case `normalized_corrcoef`
+(both methods, and `StreamingCorrcoef`) returns the raw
+`corrcoef(pred, psth)` for that neuron, also when other neurons in the
+batch have repeats, and emits a `UserWarning` with the number of neurons
+concerned. This is a *worst-case* assumption: with no information about
 trial-to-trial variability, we cannot know how much of the prediction
 gap is noise vs model error, so we report the un-corrected number. It is
 the same convention used by the existing implementation and by
@@ -665,9 +683,11 @@ re-open this doc.
 ## 11. Why length-weighting? (BLUE derivation)
 
 Several v1 metrics combine per-stim estimates into a per-neuron number:
-`signal_power`, `noise_power`, `snr`, the within-stim part of the
-`normalized_corrcoef(method='schoppe')` signal power, and the
-`nrn_meta['ccmax']` reliability score of `compute_neuron_quality()`.
+`signal_power`, `noise_power`, `snr`, and the `nrn_meta['ccmax']`
+reliability score of `compute_neuron_quality()`. (The within-stim part of
+the `normalized_corrcoef(method='schoppe')` signal power uses the
+Bessel-consistent weights `T_b − 1` over `W − 1` instead, so that it
+splits the concatenated variance exactly, §6.4.)
 The *aggregation* across stims is length-weighted:
 
 ```text

@@ -61,7 +61,9 @@ def test_single_repeat_everywhere_falls_back_to_raw_cc():
     for p, r in batches:
         a.update(p, r)
         b.update(p, r)
-    x, y = a.compute(), b.compute()
+    with pytest.warns(UserWarning, match="no stimulus with >= 2 repeats"):
+        x = a.compute()
+    y = b.compute()
     assert torch.equal(x.isnan(), y.isnan())
     assert torch.allclose(x[~x.isnan()], y[~y.isnan()])
 

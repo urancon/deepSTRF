@@ -531,8 +531,10 @@ def test_normalized_corrcoef_single_trial_falls_back_to_raw():
     g = torch.Generator().manual_seed(0)
     gt = torch.randn(1, 2, 1, 100, generator=g)        # R = 1
     pred = gt.clone()                                   # perfect prediction
-    out = normalized_corrcoef(pred, gt, method="schoppe", reduction="none")
+    with pytest.warns(UserWarning, match="2 of 2 neurons") as rec:
+        out = normalized_corrcoef(pred, gt, method="schoppe", reduction="none")
     assert torch.allclose(out, torch.ones(2), atol=1e-5)
+    assert rec[0].filename == __file__                  # points at the caller, not torch
 
 
 def test_normalized_corrcoef_invalid_method_raises():
@@ -635,6 +637,68 @@ def test_normalized_corrcoef_schoppe_matches_concatenated_formula():
     assert (ours - ref).abs().max().item() < 0.01
 
 
+def _short_clip_gauss(reps, T=12, N=400, seed=0, share=0.3):
+    """Gaussian toy: S short clips, clip-mean offsets + white signal, per-clip repeat counts."""
+    g = torch.Generator().manual_seed(seed)
+    S, R_max = len(reps), max(reps)
+    sig = (share ** 0.5) * torch.randn(S, N, 1, 1, generator=g) + \
+        ((1 - share) ** 0.5) * torch.randn(S, N, 1, T, generator=g)
+    resp = sig + torch.randn(S, N, R_max, T, generator=g)              # SNR 1
+    for s, R in enumerate(reps):
+        resp[s, :, R:] = float("nan")
+    return sig.double(), resp.double()
+
+
+@pytest.mark.parametrize("streaming", [False, True], ids=["full-set", "streaming"])
+def test_normalized_corrcoef_schoppe_unbiased_on_short_clips(streaming):
+    """Per-stimulus SP must be weighted by T_b - 1 (ddof = 1 within each clip): weighting by
+    T_b biased a perfect prediction to ~0.97 on 12-bin clips."""
+    sig, resp = _short_clip_gauss((6,) * 20)
+    if streaming:
+        from deepSTRF.metrics import StreamingCorrcoef
+        m = StreamingCorrcoef("schoppe")
+        for s in range(0, sig.shape[0], 5):
+            m.update(sig[s:s + 5], resp[s:s + 5])
+        out = m.compute()
+    else:
+        out = normalized_corrcoef(sig, resp, method="schoppe", reduction="none")
+    assert abs(out.double().mean().item() - 1.0) < 0.005
+    ref = _schoppe_concatenated(sig, resp)
+    assert (out.double() - ref).abs().mean().item() < 0.003
+
+
+@pytest.mark.parametrize("reps", [(3,) * 20, (5,) * 20, tuple([2, 3, 5, 7, 1] * 4)],
+                         ids=["R3", "R5", "mixed-with-R1"])
+def test_normalized_corrcoef_hsu_unbiased_with_odd_repeats(reps):
+    """Odd repeat counts (one trial left out of the halves but kept in the PSTH) and
+    single-repeat clips (in the PSTH, not split) are handled by the generalised
+    Spearman-Brown step: the old sqrt(2 rho / (1 + rho)) gave ~1.055 at R = 3."""
+    sig, resp = _short_clip_gauss(reps, T=60, N=300)
+    out = normalized_corrcoef(sig, resp, method="hsu", reduction="none")
+    assert abs(out.mean().item() - 1.0) < 0.01
+
+
+@pytest.mark.parametrize("method", ["schoppe", "hsu", "streaming"])
+def test_normalized_corrcoef_single_trial_neuron_falls_back_to_raw(method):
+    """A neuron with a single repeat on every stimulus has no ceiling estimate: CCmax is taken
+    as 1 (conservative), so it gets the raw cc, even when other neurons have repeats."""
+    sig, resp = _short_clip_gauss((6,) * 10, T=50, N=4)
+    resp[:, 0, 1:] = float("nan")                                      # neuron 0: R = 1
+    psth = torch.nanmean(resp, dim=2, keepdim=True)
+    raw = corrcoef(sig, psth, reduction="none")
+    if method == "streaming":
+        from deepSTRF.metrics import StreamingCorrcoef
+        m = StreamingCorrcoef("schoppe")
+        m.update(sig, resp)
+        with pytest.warns(UserWarning, match="1 of 4 neurons"):
+            out = m.compute().double()
+    else:
+        with pytest.warns(UserWarning, match="1 of 4 neurons have no stimulus with >= 2 repeats"):
+            out = normalized_corrcoef(sig, resp, method=method, reduction="none")
+    assert torch.isclose(out[0], raw[0], atol=1e-5)
+    assert torch.isfinite(out[1:]).all() and (out[1:] > raw[1:]).all()
+
+
 def test_normalized_corrcoef_hsu_perfect_pred():
     g = torch.Generator().manual_seed(0)
     signal = torch.randn(1, 1, 1, 500, generator=g)
@@ -705,3 +769,13 @@ def test_compute_TTRC_perfect_repeats():
     responses = base.expand(1, 4, 200)              # 4 identical repeats
     out = compute_TTRC(responses)
     assert torch.allclose(out, torch.ones(1), atol=1e-5)
+
+
+def test_normalized_corrcoef_no_warning_when_every_neuron_has_repeats():
+    """The raw-cc fallback warning fires only for neurons without a repeated stimulus."""
+    import warnings
+    sig, resp = _short_clip_gauss((6,) * 10, T=50, N=4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        normalized_corrcoef(sig, resp, method="schoppe", reduction="none")
+        normalized_corrcoef(sig, resp, method="hsu", reduction="none")
