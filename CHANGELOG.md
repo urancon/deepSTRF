@@ -68,7 +68,10 @@ While the version is `0.x`, the public API may still change between minor releas
   the trials; odd repeat counts always dropped the last repeat. It now uses
   every split when there are at most `max_iters` of them (unchanged results
   for even R <= 10) and otherwise draws `max_iters` random splits with a
-  fixed seed; with odd R the repeat left out varies across splits.
+  fixed seed; with odd R the repeat left out varies across splits, and the
+  Spearman-Brown step now goes up to all R repeats
+  (`CCmax^2 = rho / (rho + (h/R)(1 - rho))`, h = R // 2), as in
+  `normalized_corrcoef(method='hsu')`, instead of the 2h repeats in the halves.
   `normalized_corrcoef(method='hsu')` already used random splits and is
   unchanged.
 - **CRCNS-AA2 listed 12 song ripples twice** (117 stimuli instead of 105).

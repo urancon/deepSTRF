@@ -111,6 +111,17 @@ def _split_half_rho(sub: torch.Tensor, max_iters: int, seed: int = 0) -> Optiona
     return torch.nan_to_num(r, nan=0.0).mean()
 
 
+def _spearman_brown_ccmax(rho_half: torch.Tensor, R: int) -> torch.Tensor:
+    """CCmax of the ``R``-repeat PSTH from the mean correlation of two ``R // 2``-repeat halves.
+
+    Generalised Spearman-Brown: the half PSTHs carry noise ``NP / h`` and the full PSTH
+    ``NP / R``, so ``CCmax^2 = rho / (rho + (h / R) (1 - rho))``. Even ``R`` gives the usual
+    ``sqrt(2 rho / (1 + rho))``; odd ``R`` credits the repeat each split leaves out.
+    """
+    c = (R // 2) / R
+    return torch.sqrt(rho_half / (rho_half + c * (1 - rho_half)))
+
+
 # -----------------------------------------------------------------------------
 # Public: prediction-vs-PSTH metrics
 # -----------------------------------------------------------------------------
@@ -558,7 +569,7 @@ def _per_stim_ccmax(
             cc_out.append(nan)
             tv_out.append(zero)
             continue
-        cc_out.append(torch.sqrt(2 * rho_half / (1 + rho_half)))
+        cc_out.append(_spearman_brown_ccmax(rho_half, R_v))
         tv_out.append(responses_b.new_tensor(float(T_v)))
     return torch.stack(cc_out), torch.stack(tv_out)
 
@@ -950,7 +961,7 @@ def compute_CCmax(
         if rho_half.item() <= 0:
             out.append(nan)
             continue
-        out.append(torch.sqrt(2 * rho_half / (1 + rho_half)))
+        out.append(_spearman_brown_ccmax(rho_half, R_v))
     return torch.stack(out)
 
 

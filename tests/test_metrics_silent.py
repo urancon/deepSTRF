@@ -103,3 +103,12 @@ def test_split_half_rho_large_R_random_and_reproducible():
                                 generator=torch.Generator().manual_seed(3))
     mixed = biased[torch.randperm(40, generator=torch.Generator().manual_seed(4))]
     assert abs(float(_split_half_rho(biased, 126)) - float(_split_half_rho(mixed, 126))) < 0.03
+
+
+def test_ccmax_odd_repeats_steps_up_to_all_repeats():
+    from deepSTRF.metrics.performance import _spearman_brown_ccmax
+    rho = torch.tensor(0.4)
+    assert torch.allclose(_spearman_brown_ccmax(rho, 10), torch.sqrt(2 * rho / (1 + rho)))
+    # 3 halves-of-1 out of 3 repeats: ceiling of a 3-repeat PSTH, above the 2-repeat one
+    assert _spearman_brown_ccmax(rho, 3) > _spearman_brown_ccmax(rho, 2)
+    assert torch.allclose(_spearman_brown_ccmax(rho, 3) ** 2, rho / (rho + (1 - rho) / 3))
