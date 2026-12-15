@@ -843,9 +843,11 @@ class NeuralDataset(Dataset, ABC):
         Parameters
         ----------
         max_ccmax_iters : int, default 126
-            Maximum number of random half-splits per ``(stim, neuron)``
-            for the CCmax estimate. ``C(R, R/2)`` blows up for ``R > 10``;
-            126 matches the default of :func:`compute_CCmax`.
+            Maximum number of half-splits per ``(stim, neuron)`` for the
+            CCmax estimate. 126 is the number of distinct splits of 10
+            repeats: up to that, every split is used (the estimate does not
+            depend on the order of the repeats); beyond, 126 random splits
+            are drawn with a fixed seed.
 
         Returns
         -------
