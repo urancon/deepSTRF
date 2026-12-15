@@ -162,6 +162,16 @@ While the version is `0.x`, the public API may still change between minor releas
   page; `drop_artifact_cells=False` restores the archive as released.
 
 ### Fixed
+- **`CausalGammatone` delayed its output by about `kernel_ms`.** The
+  gammatone kernels were applied with `F.conv1d` (a cross-correlation)
+  without being time-reversed, so the bank filtered with g(-t): still
+  causal, with the right magnitude response, but each channel's envelope
+  built up over the whole kernel. A click came out 10-15 ms late at the
+  default `kernel_ms=20` (40-45 ms at 50 ms) instead of within the
+  gammatone's own group delay. Models fed this front-end saw every sound
+  late; on CRCNS-AA2 (StateNet, 50-ms kernel) fixing it doubled the test
+  correlation. Results obtained with `make_wav2spec('gammatone', ...)` or
+  `CausalGammatone` before this fix should be recomputed.
 - **`ResponseSmoothingTransform`** crashed on use (it read an attribute that
   `__init__` never set). It now delegates to `hanning_smooth` and accepts any
   shape.

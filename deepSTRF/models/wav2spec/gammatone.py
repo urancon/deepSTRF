@@ -158,7 +158,11 @@ class CausalGammatone(nn.Module):
         H = torch.fft.rfft(g, n=4096, dim=1).abs()               # (F, n_fft//2+1)
         peak = H.amax(dim=1, keepdim=True).clamp(min=1e-12)      # (F, 1)
         g = g / peak
-        return g.unsqueeze(1)                                    # (F, 1, K)
+        # F.conv1d computes a cross-correlation, so the kernel must be stored
+        # time-reversed for the output to be the convolution with g(t). Unflipped,
+        # the bank filters with g(-t): still causal, but the envelope builds up over
+        # the whole kernel and lags the sound by ~kernel_ms.
+        return g.flip(-1).unsqueeze(1)                           # (F, 1, K)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if x.dim() != 3 or x.shape[1] != 1:

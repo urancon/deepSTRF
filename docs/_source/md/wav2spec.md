@@ -142,6 +142,10 @@ The compression mode is the key knob for neural prediction:
   the causal-mel front-end (0.573). The gap was the static compression, not
   the filterbank.
 
+These NS1 figures were measured before the kernel-orientation fix of
+`CausalGammatone` (see the changelog): until then the bank filtered with the
+time-reversed gammatone, which delayed its output by about `kernel_ms`.
+
 ```python
 from deepSTRF.models.wav2spec import CausalGammatone
 # fixed cochleagram; match audio_fs / hop_ms to the dataset (ds.audio_fs / ds.dt).
