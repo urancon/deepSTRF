@@ -20,6 +20,11 @@ deepSTRF.models.audio.audio\_zoo module
    :show-inheritance:
    :undoc-members:
 
+deepSTRF.models.audio.encoding module
+-------------------------------------
+
+.. automodule:: deepSTRF.models.audio.encoding
+
 deepSTRF.models.audio.decoding module
 -------------------------------------
 

@@ -124,6 +124,16 @@ provides `AudioDecodingModel` (the base class to subclass), `WienerFilter` (the
 linear baseline) and `MeanTargetBaseline` (a control that ignores the neural input).
 See [Decoding](decoding.md).
 
+The two directions have their own import paths, which hold the same classes as
+the flat `deepSTRF.models.audio`:
+
+```python
+from deepSTRF.models.audio.encoding import StateNet       # sound -> responses
+from deepSTRF.models.audio.decoding import WienerFilter   # responses -> sound
+```
+
+Datasets serve both directions and are imported from `deepSTRF.datasets.audio`.
+
 ## Waveform front-ends (`wav2spec`)
 
 Every audio model defaults to consuming a precomputed spectrogram, but can

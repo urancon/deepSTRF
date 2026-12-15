@@ -1,3 +1,6 @@
+"""Audio models. Encoders (sound -> responses) are also importable from
+:mod:`deepSTRF.models.audio.encoding`, decoders (responses -> sound) from
+:mod:`deepSTRF.models.audio.decoding`; this flat namespace exports both."""
 from .audio_model import AudioEncodingModel
 from .audio_zoo import Linear, LinearNonlinear, NetworkReceptiveField, DNet, ConvNet2D, Transformer, StateNet
 from .icnet import ICNet

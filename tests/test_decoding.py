@@ -208,3 +208,44 @@ def test_fitter_encoding_default_unchanged():
     assert f.direction == "encoding" and f.monitor == "val_cc_norm"
     with pytest.raises(ValueError):
         Fitter(m, _loader(ds), _loader(ds), direction="sideways")
+
+
+def test_in_neurons_keyword_and_deprecated_n_neurons(tmp_path):
+    """Decoders take in_neurons (mirroring the encoders' out_neurons); the pre-0.1.1
+    n_neurons still works with a FutureWarning, and saves / reloads as in_neurons."""
+    m = WienerFilter(in_neurons=7, n_frequency_bands=5, n_lags=3)
+    assert m.N_in == 7 and m._init_kwargs["in_neurons"] == 7
+    with pytest.warns(FutureWarning, match="renamed `in_neurons`") as rec:
+        old = WienerFilter(n_neurons=7, n_frequency_bands=5, n_lags=3)
+    assert rec[0].filename == __file__                  # points at the caller
+    assert old.N_in == 7
+    assert "n_neurons" not in old._init_kwargs and old._init_kwargs["in_neurons"] == 7
+    with pytest.warns(FutureWarning):
+        b = MeanTargetBaseline(n_neurons=4, n_frequency_bands=5)
+    assert b.N_in == 4
+    with pytest.raises(TypeError, match="not both"):
+        WienerFilter(7, 5, n_neurons=7)
+    with pytest.raises(TypeError, match="needs in_neurons"):
+        WienerFilter(n_frequency_bands=5)
+    # a model built with the old name saves and reloads under the new one, without warning
+    import warnings
+    old.save_pretrained(tmp_path / "w")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        re = WienerFilter.from_pretrained(str(tmp_path / "w"))
+    assert re.N_in == 7
+
+
+def test_encoding_and_decoding_namespaces():
+    """models.audio.encoding / .decoding expose the same classes as the flat models.audio,
+    split by direction."""
+    import deepSTRF.models.audio as flat
+    from deepSTRF.models.audio import decoding, encoding
+    assert set(encoding.__all__) | {"AudioDecodingModel", "WienerFilter", "MeanTargetBaseline"} \
+        == set(flat.__all__)
+    for name in encoding.__all__:
+        assert getattr(encoding, name) is getattr(flat, name)
+        assert getattr(getattr(encoding, name), "direction", "encoding") == "encoding"
+    for name in ("AudioDecodingModel", "WienerFilter", "MeanTargetBaseline"):
+        assert getattr(decoding, name) is getattr(flat, name)
+        assert getattr(decoding, name).direction == "decoding"
