@@ -37,14 +37,14 @@ carry `direction = "decoding"`. They take `(B, N, R, T)` responses (repeats are
 averaged, missing neurons count as silent) and return a `(B, 1, F, T)`
 spectrogram.
 
-- **`WienerFilter(n_neurons, n_frequency_bands, n_lags=10, lag_offset=0)`** — the
+- **`WienerFilter(in_neurons, n_frequency_bands, n_lags=10, lag_offset=0)`** — the
   linear baseline: each band is a weighted sum of every neuron's activity over
   `n_lags` bins. With `lag_offset >= 0` it is causal (reads activity up to the
   current bin), the right choice for motor areas; for sensory areas, whose
   responses lag the sound, use a negative `lag_offset` to read future bins.
   Fit it in closed form with `.fit(loader, alpha=...)` (ridge regression), or
   train it by gradient descent like any model.
-- **`MeanTargetBaseline(n_neurons, n_frequency_bands)`** — a control that ignores
+- **`MeanTargetBaseline(in_neurons, n_frequency_bands)`** — a control that ignores
   the neural input and predicts the mean training spectrogram, aligned on item
   onset. Report it next to any decoder: a decoder only earns credit for what it
   predicts beyond it.

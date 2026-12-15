@@ -11,6 +11,7 @@ reads it to swap input and target.
 """
 from __future__ import annotations
 
+import warnings
 from typing import Iterable, Mapping, Optional
 
 import torch
@@ -18,6 +19,30 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from deepSTRF.models.neural_model import NeuralModel
+
+
+def _resolve_in_neurons(model: nn.Module, in_neurons: Optional[int],
+                        n_neurons: Optional[int]) -> int:
+    """``in_neurons``, accepting the pre-0.1.1 name ``n_neurons`` with a ``FutureWarning``.
+
+    Also rewrites the auto-captured constructor kwargs (used by ``save_pretrained``) so a
+    model built with the old name is saved, and reloaded, under the new one.
+    """
+    if n_neurons is not None:
+        if in_neurons is not None:
+            raise TypeError(f"{type(model).__name__}: pass in_neurons, not both in_neurons "
+                            f"and n_neurons")
+        warnings.warn(f"{type(model).__name__}: `n_neurons` was renamed `in_neurons` (it mirrors "
+                      f"the encoders' `out_neurons`); `n_neurons` will be removed in a future "
+                      f"release.", FutureWarning, stacklevel=4)
+        in_neurons = n_neurons
+    if in_neurons is None:
+        raise TypeError(f"{type(model).__name__} needs in_neurons (the number of input neurons)")
+    init_kwargs = getattr(model, "_init_kwargs", None)
+    if isinstance(init_kwargs, dict):
+        init_kwargs.pop("n_neurons", None)
+        init_kwargs["in_neurons"] = int(in_neurons)
+    return int(in_neurons)
 
 
 def collapse_repeats(responses: torch.Tensor) -> torch.Tensor:
@@ -61,17 +86,23 @@ class AudioDecodingModel(NeuralModel):
 
     Parameters
     ----------
-    n_neurons : int
-        Input width ``N`` (neurons / channels).
+    in_neurons : int
+        Input width ``N`` (neurons / channels); mirrors the encoders'
+        ``out_neurons``. The pre-0.1.1 name ``n_neurons`` is still accepted,
+        with a ``FutureWarning``.
     n_frequency_bands : int
         Output width ``F`` (spectrogram bands).
     """
 
     direction = "decoding"
 
-    def __init__(self, n_neurons: int, n_frequency_bands: int, *args, **kwargs):
+    def __init__(self, in_neurons: Optional[int] = None, n_frequency_bands: Optional[int] = None,
+                 *args, n_neurons: Optional[int] = None, **kwargs):
+        in_neurons = _resolve_in_neurons(self, in_neurons, n_neurons)
+        if n_frequency_bands is None:
+            raise TypeError(f"{type(self).__name__} needs n_frequency_bands")
         super().__init__(out_neurons=n_frequency_bands, *args, **kwargs)
-        self.N_in = n_neurons
+        self.N_in = in_neurons
         self.F = n_frequency_bands
 
     def forward(self, responses: torch.Tensor) -> torch.Tensor:
@@ -110,8 +141,9 @@ class WienerFilter(AudioDecodingModel):
 
     Parameters
     ----------
-    n_neurons, n_frequency_bands : int
-        Input width ``N`` and output width ``F``.
+    in_neurons, n_frequency_bands : int
+        Input width ``N`` and output width ``F`` (``n_neurons`` is the
+        deprecated name of ``in_neurons``).
     n_lags : int, default 10
         Window length in bins.
     lag_offset : int, default 0
@@ -130,14 +162,15 @@ class WienerFilter(AudioDecodingModel):
     *PLoS Biology* 10(1): e1001251.
     """
 
-    def __init__(self, n_neurons: int, n_frequency_bands: int, n_lags: int = 10,
-                 lag_offset: int = 0):
-        super().__init__(n_neurons, n_frequency_bands)
+    def __init__(self, in_neurons: Optional[int] = None, n_frequency_bands: Optional[int] = None,
+                 n_lags: int = 10, lag_offset: int = 0, *, n_neurons: Optional[int] = None):
+        in_neurons = _resolve_in_neurons(self, in_neurons, n_neurons)
+        super().__init__(in_neurons, n_frequency_bands)
         if n_lags < 1:
             raise ValueError(f"n_lags must be >= 1, got {n_lags}")
         self.n_lags = int(n_lags)
         self.lag_offset = int(lag_offset)
-        self.readout = nn.Conv1d(n_neurons, n_frequency_bands, kernel_size=self.n_lags)
+        self.readout = nn.Conv1d(in_neurons, n_frequency_bands, kernel_size=self.n_lags)
         self.validate()
 
     # padding such that output t reads input [t - lag_offset - (L-1), t - lag_offset]
@@ -210,8 +243,10 @@ class MeanTargetBaseline(AudioDecodingModel):
     the template is cropped (or edge-padded) to the input length.
     """
 
-    def __init__(self, n_neurons: int, n_frequency_bands: int):
-        super().__init__(n_neurons, n_frequency_bands)
+    def __init__(self, in_neurons: Optional[int] = None, n_frequency_bands: Optional[int] = None,
+                 *, n_neurons: Optional[int] = None):
+        in_neurons = _resolve_in_neurons(self, in_neurons, n_neurons)
+        super().__init__(in_neurons, n_frequency_bands)
         self.readout = nn.Identity()
         self.register_buffer("template", torch.zeros(n_frequency_bands, 1))
         self.validate()

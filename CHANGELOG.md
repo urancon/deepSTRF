@@ -48,6 +48,13 @@ While the version is `0.x`, the public API may still change between minor releas
   many neurons stuck in the floor with no gradient (NAT4 StateNet: 282 of 1083
   cells; cc_norm 0.644 → 0.680 with the new init).
 
+### Deprecated
+- **Decoders: `n_neurons` is renamed `in_neurons`**, mirroring the encoders'
+  `out_neurons` (`AudioDecodingModel`, `WienerFilter`, `MeanTargetBaseline`).
+  `n_neurons=` still works for now, with a `FutureWarning`; a model built
+  with it saves and reloads under the new name. Positional calls are
+  unaffected.
+
 ### Fixed
 - **CRCNS-AA2 listed 12 song ripples twice** (117 stimuli instead of 105).
   Two cells (`rr3334_2_B`, `pupu0333_1_B`) file these wavs in their
