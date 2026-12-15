@@ -49,6 +49,17 @@ While the version is `0.x`, the public API may still change between minor releas
   cells; cc_norm 0.644 → 0.680 with the new init).
 
 ### Fixed
+- **`normalized_corrcoef` / `StreamingCorrcoef`: three small biases in cc_norm.**
+  (1) Schoppe: the per-stimulus signal power is now weighted by `T_b - 1`
+  and the between-stimulus term by `W`, both over `W - 1`, the exact split
+  of the concatenated variance; weighting by `T_b` biased cc_norm down by
+  ~1 % on 10-30-bin clips. (2) Hsu: a generalised Spearman-Brown step
+  handles odd repeat counts and single-repeat stimuli (the fixed
+  `sqrt(2 rho / (1 + rho))` overestimated cc_norm by +1.8 % at R = 5 and
+  +5.5 % at R = 3). (3) A neuron with no stimulus of at least 2 repeats now
+  gets the raw cc (CCmax taken as 1) in both methods and in the streaming
+  metric, also when other neurons have repeats, and a `UserWarning` says
+  how many neurons this applies to. See `metrics_paradigm.md` §6.4.
 - **Espejo waveforms of the 3 s sounds are now aligned with their responses**
   (`EspejoDataset(return_waveform=True)`). 93 of the 686 NAT sounds are 3 s
   long and their cochleagrams start with 2.0 s of silence, not 0.5 s; their
