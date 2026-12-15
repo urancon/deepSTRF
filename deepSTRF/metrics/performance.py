@@ -7,6 +7,7 @@ conventions, NaN handling, and per-metric formulas.
 from __future__ import annotations
 
 import itertools
+import warnings
 from typing import Optional, Tuple
 
 import numpy as np
@@ -643,6 +644,15 @@ def _pooled_ccmax_per_neuron(
     return ccmax.to(responses.dtype)
 
 
+def _warn_raw_fallback(n_single: int, n_total: int) -> None:
+    """Warn that ``n_single`` neurons got the raw cc because no noise ceiling can be estimated."""
+    if n_single > 0:
+        warnings.warn(
+            f"cc_norm: {n_single} of {n_total} neurons have no stimulus with >= 2 repeats, so no "
+            f"noise ceiling can be estimated; their value is the raw cc (CCmax taken as 1).",
+            UserWarning, stacklevel=4)   # helper -> metric -> torch.no_grad wrapper -> caller
+
+
 @torch.no_grad()
 def normalized_corrcoef(
     pred: torch.Tensor,
@@ -696,9 +706,11 @@ def normalized_corrcoef(
     -------
     torch.Tensor
         Shape ``(N,)`` if ``reduction='none'``, otherwise a scalar. In the
-        single-trial degenerate case (``R = 1`` everywhere) the noise
-        correction is undefined and the raw ``corrcoef(pred, psth)`` is
-        returned.
+        A neuron with no stimulus of at least 2 repeats has no noise-ceiling
+        estimate: it gets the raw ``corrcoef(pred, psth)`` (CCmax taken as 1,
+        the conservative choice), and a ``UserWarning`` gives how many neurons
+        this applies to. The single-trial case (``R = 1`` everywhere) is the
+        extreme of this.
 
     Raises
     ------
@@ -732,6 +744,8 @@ def normalized_corrcoef(
 
     # Single-trial degenerate case: the noise correction is undefined.
     if responses.shape[2] == 1:
+        has_data = valid_psth.flatten(2).any(-1).any(0)                  # (N,)
+        _warn_raw_fallback(int(has_data.sum()), pred.shape[1])
         return corrcoef(pred, psth, mask=mask, reduction=reduction)
 
     if method == "schoppe":
@@ -756,6 +770,8 @@ def normalized_corrcoef(
         # no stimulus with >= 2 repeats: no ceiling can be estimated, CCmax taken as 1
         # (conservative), i.e. the raw correlation
         single = sum_w == 0
+        has_data = valid_psth.flatten(2).any(-1).any(0)                  # (N,)
+        _warn_raw_fallback(int((single & has_data).sum()), N)
         cc_raw = corrcoef(pred, psth, mask=mask, reduction="none") if bool(single.any()) else None
         nan = pred.new_full((), float("nan"))
         out = []
@@ -790,6 +806,8 @@ def normalized_corrcoef(
         # no stimulus with >= 2 repeats: CCmax taken as 1 (conservative), i.e. the raw cc
         vr = valid_resp.any(dim=-1)
         multi = ((vr.sum(-1) >= 2) & (valid_resp.any(dim=-2).sum(-1) >= 2)).any(dim=0)
+        has_data = valid_psth.flatten(2).any(-1).any(0)                  # (N,)
+        _warn_raw_fallback(int((~multi & has_data).sum()), multi.numel())
         cc_norm = torch.where(multi, cc_norm, cc_raw)
         return reduce_over_neurons(cc_norm, reduction)
 

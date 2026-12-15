@@ -531,8 +531,10 @@ def test_normalized_corrcoef_single_trial_falls_back_to_raw():
     g = torch.Generator().manual_seed(0)
     gt = torch.randn(1, 2, 1, 100, generator=g)        # R = 1
     pred = gt.clone()                                   # perfect prediction
-    out = normalized_corrcoef(pred, gt, method="schoppe", reduction="none")
+    with pytest.warns(UserWarning, match="2 of 2 neurons") as rec:
+        out = normalized_corrcoef(pred, gt, method="schoppe", reduction="none")
     assert torch.allclose(out, torch.ones(2), atol=1e-5)
+    assert rec[0].filename == __file__                  # points at the caller, not torch
 
 
 def test_normalized_corrcoef_invalid_method_raises():
@@ -688,9 +690,11 @@ def test_normalized_corrcoef_single_trial_neuron_falls_back_to_raw(method):
         from deepSTRF.metrics import StreamingCorrcoef
         m = StreamingCorrcoef("schoppe")
         m.update(sig, resp)
-        out = m.compute().double()
+        with pytest.warns(UserWarning, match="1 of 4 neurons"):
+            out = m.compute().double()
     else:
-        out = normalized_corrcoef(sig, resp, method=method, reduction="none")
+        with pytest.warns(UserWarning, match="1 of 4 neurons have no stimulus with >= 2 repeats"):
+            out = normalized_corrcoef(sig, resp, method=method, reduction="none")
     assert torch.isclose(out[0], raw[0], atol=1e-5)
     assert torch.isfinite(out[1:]).all() and (out[1:] > raw[1:]).all()
 
@@ -765,3 +769,13 @@ def test_compute_TTRC_perfect_repeats():
     responses = base.expand(1, 4, 200)              # 4 identical repeats
     out = compute_TTRC(responses)
     assert torch.allclose(out, torch.ones(1), atol=1e-5)
+
+
+def test_normalized_corrcoef_no_warning_when_every_neuron_has_repeats():
+    """The raw-cc fallback warning fires only for neurons without a repeated stimulus."""
+    import warnings
+    sig, resp = _short_clip_gauss((6,) * 10, T=50, N=4)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        normalized_corrcoef(sig, resp, method="schoppe", reduction="none")
+        normalized_corrcoef(sig, resp, method="hsu", reduction="none")

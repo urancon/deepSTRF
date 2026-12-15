@@ -26,7 +26,9 @@ from typing import Optional
 
 import torch
 
-from deepSTRF.metrics.performance import _EPS, _between_stim_sums, _concat_sp
+from deepSTRF.metrics.performance import (
+    _EPS, _between_stim_sums, _concat_sp, _warn_raw_fallback,
+)
 
 __all__ = ["StreamingCorrcoef"]
 
@@ -153,7 +155,10 @@ class StreamingCorrcoef:
         # corrcoef: NaN if sqrt(sum_c p^2 * sum_c g^2) < eps (as _pearson_1d)
         den = torch.sqrt((vp * vg).clamp(min=0))
         raw = torch.where(enough & (den >= _EPS), cov / den.clamp(min=_EPS), nan)
-        if self.method is None or self._r_max <= 1:
+        if self.method is None:
+            return raw.float()
+        if self._r_max <= 1:
+            _warn_raw_fallback(int(enough.sum()), n.numel())
             return raw.float()
         # Schoppe: cov / sqrt(var_p * SP), Bessel-corrected cov and var (n - 1)
         q = self._w > 0
@@ -167,4 +172,5 @@ class StreamingCorrcoef:
         out = (cov / nb) / torch.sqrt((var_p * sp).clamp(min=_EPS))
         out = torch.where(ok, out, nan)
         # no stimulus with >= 2 repeats: CCmax taken as 1 (conservative), i.e. the raw cc
+        _warn_raw_fallback(int((~q & (n > 0)).sum()), n.numel())
         return torch.where(q, out, raw).float()
