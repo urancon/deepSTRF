@@ -63,3 +63,43 @@ def test_reductions_stay_finite_with_silent_neurons():
         per = normalized_corrcoef(pred, resp, method=method, reduction="none")
         assert torch.isnan(per[1]) and torch.isfinite(per[[0, 2]]).all()
         assert torch.isfinite(normalized_corrcoef(pred, resp, method=method, reduction="mean"))
+
+
+def _reliable_block(R, T=300, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    rate = torch.rand(1, T, generator=g).expand(R, T) * 0.5
+    return torch.poisson(rate.clone(), generator=g)
+
+
+def test_split_half_all_splits_listed_once():
+    from math import comb
+    from deepSTRF.metrics.performance import _all_half_splits
+    for R in range(2, 10):
+        pairs = list(_all_half_splits(R))
+        keys = {frozenset((frozenset(a), frozenset(b))) for a, b in pairs}
+        assert len(keys) == len(pairs)                               # no split twice
+        h = R // 2
+        assert len(pairs) == (comb(R, h) // 2 if R % 2 == 0 else R * (comb(2 * h, h) // 2))
+        assert all(len(a) == len(b) == h and not set(a) & set(b) for a, b in pairs)
+
+
+def test_split_half_rho_ignores_repeat_order_when_exhaustive():
+    for R in (3, 5, 8, 10):                                          # <= 126 splits: all used
+        sub = _reliable_block(R)
+        perm = torch.randperm(R, generator=torch.Generator().manual_seed(1))
+        assert torch.allclose(_split_half_rho(sub, 126), _split_half_rho(sub[perm], 126), atol=1e-6)
+
+
+def test_split_half_rho_large_R_random_and_reproducible():
+    # R = 40 has C(40, 20) / 2 ~ 7e10 splits: the old enumeration ran out of memory
+    sub = _reliable_block(40, T=500)
+    a, b = _split_half_rho(sub, 126), _split_half_rho(sub, 126)
+    assert torch.equal(a, b)                                         # seeded
+    shuffled = sub[torch.randperm(40, generator=torch.Generator().manual_seed(2))]
+    assert abs(float(_split_half_rho(shuffled, 126)) - float(a)) < 0.02
+    # repeats sorted by reliability: random splits are not fooled by the order
+    biased = sub.clone()
+    biased[20:] = torch.poisson(torch.full((20, 500), float(sub.mean())),
+                                generator=torch.Generator().manual_seed(3))
+    mixed = biased[torch.randperm(40, generator=torch.Generator().manual_seed(4))]
+    assert abs(float(_split_half_rho(biased, 126)) - float(_split_half_rho(mixed, 126))) < 0.03

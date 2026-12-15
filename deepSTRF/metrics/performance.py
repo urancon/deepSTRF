@@ -7,6 +7,7 @@ conventions, NaN handling, and per-metric formulas.
 from __future__ import annotations
 
 import itertools
+import math
 import warnings
 from typing import Optional, Tuple
 
@@ -57,8 +58,27 @@ def _pearson_1d(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
     return num / den
 
 
-def _split_half_rho(sub: torch.Tensor, max_iters: int) -> Optional[torch.Tensor]:
-    """Mean split-half correlation of one ``(R_v, T_v)`` block (``R_v`` even, >= 2).
+def _all_half_splits(R: int):
+    """Every split of ``range(R)`` into two halves of ``R // 2``, each unordered pair once.
+
+    With odd ``R`` each split leaves one repeat out, and every repeat takes its turn.
+    """
+    h = R // 2
+    for j in (range(R) if R % 2 else [None]):
+        rest = [i for i in range(R) if i != j]
+        for others in itertools.combinations(rest[1:], h - 1):
+            a = (rest[0],) + others
+            yield a, tuple(i for i in rest if i not in a)
+
+
+def _split_half_rho(sub: torch.Tensor, max_iters: int, seed: int = 0) -> Optional[torch.Tensor]:
+    """Mean split-half correlation of one ``(R_v, T_v)`` block (``R_v >= 2``).
+
+    Each split puts ``R_v // 2`` repeats in each half (odd ``R_v``: one repeat left out).
+    When there are at most ``max_iters`` distinct splits, all of them are used, so the
+    result does not depend on the order of the repeats. Otherwise ``max_iters`` random
+    splits are drawn (seeded, so the result is reproducible); the splits are never
+    enumerated, so memory stays ``O(max_iters * R_v * T_v)`` whatever ``R_v``.
 
     Returns None when the block is constant (e.g. a stimulus to which the cell
     never fired): no split carries information, so the caller drops the block
@@ -69,17 +89,26 @@ def _split_half_rho(sub: torch.Tensor, max_iters: int) -> Optional[torch.Tensor]
     if bool((sub == sub.reshape(-1)[0]).all()):
         return None
     R_v = sub.shape[0]
-    half_sets = list(itertools.combinations(range(R_v), R_v // 2))
-    n_iters = min(len(half_sets) // 2, max_iters)
-    if n_iters == 0:
+    h = R_v // 2
+    if h == 0 or max_iters < 1:
         return None
-    cc_halfs = []
-    for i in range(n_iters):
-        first = sub[list(half_sets[i])].mean(dim=0)
-        second = sub[list(half_sets[-1 - i])].mean(dim=0)
-        r = _pearson_1d(first, second)
-        cc_halfs.append(torch.nan_to_num(r, nan=0.0))
-    return torch.stack(cc_halfs).mean()
+    n_all = math.comb(R_v, h) // 2 if R_v % 2 == 0 else R_v * (math.comb(2 * h, h) // 2)
+    if n_all <= max_iters:
+        pairs = list(_all_half_splits(R_v))
+        idx_a = torch.tensor([a for a, _ in pairs], device=sub.device)
+        idx_b = torch.tensor([b for _, b in pairs], device=sub.device)
+    else:
+        g = torch.Generator().manual_seed(seed)
+        perm = torch.rand(max_iters, R_v, generator=g).argsort(dim=1).to(sub.device)
+        idx_a, idx_b = perm[:, :h], perm[:, h:2 * h]
+    first = sub[idx_a].mean(dim=1)                                  # (n_splits, T_v)
+    second = sub[idx_b].mean(dim=1)
+    fc = first - first.mean(dim=1, keepdim=True)
+    sc = second - second.mean(dim=1, keepdim=True)
+    num = (fc * sc).sum(dim=1)
+    den = torch.sqrt((fc * fc).sum(dim=1) * (sc * sc).sum(dim=1))
+    r = torch.where(den < _EPS, torch.zeros_like(num), num / den.clamp(min=_EPS))
+    return torch.nan_to_num(r, nan=0.0).mean()
 
 
 # -----------------------------------------------------------------------------
@@ -518,9 +547,6 @@ def _per_stim_ccmax(
             tv_out.append(zero)
             continue
         sub = responses_b[n][valid_repeats][:, valid_time]
-        if R_v % 2 == 1:
-            R_v -= 1
-            sub = sub[:R_v]
         rho_half = _split_half_rho(sub, max_iters)
         if rho_half is None:
             # constant block (e.g. silent stimulus): CCmax undefined, drop from the average
@@ -917,9 +943,6 @@ def compute_CCmax(
             out.append(responses.new_ones(()) if R_v == 1 else nan)
             continue
         sub = responses[b][valid_repeats][:, valid_time]
-        if R_v % 2 == 1:
-            R_v -= 1
-            sub = sub[:R_v]
         rho_half = _split_half_rho(sub, max_iters)
         if rho_half is None:                        # constant block: CCmax undefined
             out.append(nan)

@@ -60,6 +60,17 @@ While the version is `0.x`, the public API may still change between minor releas
   unaffected.
 
 ### Fixed
+
+- **Per-stimulus CCmax half-splits** (`compute_neuron_quality`, `compute_CCmax`).
+  The split-half correlation listed every split of the repeats in memory
+  (out of memory around 34 repeats) and kept the first 126 in lexicographic
+  order, so with more than 10 repeats the estimate depended on the order of
+  the trials; odd repeat counts always dropped the last repeat. It now uses
+  every split when there are at most `max_iters` of them (unchanged results
+  for even R <= 10) and otherwise draws `max_iters` random splits with a
+  fixed seed; with odd R the repeat left out varies across splits.
+  `normalized_corrcoef(method='hsu')` already used random splits and is
+  unchanged.
 - **CRCNS-AA2 listed 12 song ripples twice** (117 stimuli instead of 105).
   Two cells (`rr3334_2_B`, `pupu0333_1_B`) file these wavs in their
   `conspecific` folder as well as in `songrip`, with the same responses, and
