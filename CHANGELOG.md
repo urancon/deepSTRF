@@ -49,6 +49,13 @@ While the version is `0.x`, the public API may still change between minor releas
   cells; cc_norm 0.644 → 0.680 with the new init).
 
 ### Fixed
+- **CRCNS-AA2 listed 12 song ripples twice** (117 stimuli instead of 105).
+  Two cells (`rr3334_2_B`, `pupu0333_1_B`) file these wavs in their
+  `conspecific` folder as well as in `songrip`, with the same responses, and
+  the loader listed stimuli per class folder. Each wav is now listed once,
+  under its class in `stim_data.csv` (60 conspecific, 25 song ripples, 20 flat
+  ripples); every other response is unchanged. The response lookup also falls
+  back to a cell's other class folders.
 - **`normalized_corrcoef` / `StreamingCorrcoef`: three small biases in cc_norm.**
   (1) Schoppe: the per-stimulus signal power is now weighted by `T_b - 1`
   and the between-stimulus term by `W`, both over `W - 1`, the exact split

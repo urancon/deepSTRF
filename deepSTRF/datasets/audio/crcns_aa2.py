@@ -145,9 +145,10 @@ def load_stim_data_csv(file_path):
     """Read CRCNS-AA2 ``stim_data.csv`` into a ``{wav_filename: {...}}`` dict.
 
     Each value is ``{"sample_rate": Hz, "bit_depth": int, "n_samples": int,
-    "duration_s": float}``. Returned even for stims classified as "unknown" /
-    "bengalese", since the dataset class will simply not select those by
-    default.
+    "duration_s": float, "class": str}``, ``class`` being the archive's own
+    stimulus class (e.g. "conspecific", "songrip", "flatrip"). Returned even
+    for stims classified as "unknown" / "bengalese", since the dataset class
+    will simply not select those by default.
     """
     info = {}
     with open(file_path, 'r') as file:
@@ -163,6 +164,7 @@ def load_stim_data_csv(file_path):
                 "bit_depth": int(bd_str),
                 "n_samples": n_samples,
                 "duration_s": n_samples / sr if sr > 0 else float("nan"),
+                "class": _cls.lower(),
             }
     return info
 
@@ -193,13 +195,18 @@ def get_area_cells(file_path):
 
     return cell_dict
 
-def get_stim_ids_from_folders(cells_path, verbose=False):
+def get_stim_ids_from_folders(cells_path, verbose=False, wav_classes=None):
     """
         needs the 'all_cells/' path
 
-        returns a dictionary with the three main stim_types 'consepcific', 'songrip' and 'flatrip' as keys, and a
+        returns a dictionary with the three main stim_types 'conspecific', 'songrip' and 'flatrip' as keys, and a
         list of unique wav names for each value
 
+        Each wav is listed under ONE class only. A few cells file some wavs under a second class folder
+        (``rr3334_2_B`` and ``pupu0333_1_B`` have 12 song ripples in their 'conspecific' folder too, with the
+        same responses as in their 'songrip' folder); listed per folder, these became duplicate stimuli.
+        ``wav_classes`` (``{wav: class}``, from ``stim_data.csv``) gives the class of each wav; a wav missing
+        from it keeps the first folder it was found in.
     """
     stim_dict = {
         "songrip": [],
@@ -222,7 +229,16 @@ def get_stim_ids_from_folders(cells_path, verbose=False):
                         if wavname not in stim_dict[stim_type]:
                             stim_dict[stim_type].append(wavname)
 
-    return stim_dict
+    # one class per wav: the archive's class if known, else the first folder it appeared in
+    wav_classes = wav_classes or {}
+    merged = {stim_type: [] for stim_type in stim_dict}
+    for stim_type, wavnames in stim_dict.items():
+        for wavname in wavnames:
+            cls = wav_classes.get(wavname)
+            target = cls if cls in merged else stim_type
+            if not any(wavname in v for v in merged.values()):
+                merged[target].append(wavname)
+    return merged
 
 
 class CRCNSAA2Dataset(AudioNeuralDataset):
@@ -231,7 +247,7 @@ class CRCNSAA2Dataset(AudioNeuralDataset):
     494 extracellular, spike-sorted single units of male zebra finches,
     identified in OV, MLd, Field L, L1, L2a, L2b, L3 (and some with
     unidentified area, ``None``). Three stimulus classes — conspecific songs
-    (72 stims), flat ripples (20) and song ripples (25) — each presented
+    (60 stims), flat ripples (20) and song ripples (25) — each presented
     10-20 times, with low trial-to-trial variability. Almost all cells saw
     conspecific and flatrip stimuli; about half saw songrip. Population
     fitting-compatible. Data are available at
@@ -379,11 +395,13 @@ class CRCNSAA2Dataset(AudioNeuralDataset):
         # get all cells for each areas
         AREA_CELLs = get_area_cells(os.path.join(path, 'cell_regions.csv'))  # dict with areas as keys and list of cell names as values
 
-        # get all stims
-        STIM_IDs = get_stim_ids_from_folders(os.path.join(path, 'all_cells/'), verbose=False)  # dict with stim types as keys and list of wav names as values
-
-        # per-wav metadata (sample_rate, n_samples, duration_s, bit_depth)
+        # per-wav metadata (sample_rate, n_samples, duration_s, bit_depth, class)
         STIM_INFO = load_stim_data_csv(os.path.join(path, 'stim_data.csv'))
+
+        # get all stims, one class per wav (dict with stim types as keys and lists of wav names as values)
+        STIM_IDs = get_stim_ids_from_folders(
+            os.path.join(path, 'all_cells/'), verbose=False,
+            wav_classes={w: v["class"] for w, v in STIM_INFO.items()})
 
 
         ################################
@@ -492,26 +510,35 @@ class CRCNSAA2Dataset(AudioNeuralDataset):
 
             for n, cell in enumerate(cells):
 
-                # some cells may not have any response for the current stim type;
-                # if that is the case --> null response directly  --> (1, 1) tensor of NaN
-                if stim_type not in os.listdir(os.path.join(path, 'all_cells/', cell)):
+                # look for the stim in the cell's folder of its class first, then in the cell's other
+                # class folders (a few cells file some wavs under a second class, see
+                # get_stim_ids_from_folders); a cell with neither --> null response (1, 1) NaN
+                cell_dir = os.path.join(path, 'all_cells/', cell)
+                cell_types = os.listdir(cell_dir)
+                search = [stim_type] + [t for t in ("songrip", "flatrip", "conspecific")
+                                        if t != stim_type]
+                search = [t for t in search if t in cell_types]
+                if not search:
                     resp = torch.full((1,1), fill_value=float('nan'))
                     no_data_nrn_idces.append(n)
 
-                # if they do have responses to this stim_type:
+                # if they do have responses to some stim class:
                 else:
 
                     #  1. find the stim file corresponding to the stim_name
                     #  2. find the spike file corresponding to that stim file, if any
-                    spike_dir = os.path.join(path, 'all_cells/', cell, stim_type)
                     no_stim = True
-                    stim_files = sorted(file for file in os.listdir(spike_dir) if 'stim' in file)
-                    for stim_file in stim_files:
-                        i = int(stim_file[4:])   # e.g., 'stim20'  --> '20'
-                        with open(os.path.join(spike_dir, stim_file)) as f:
-                            wavname = f.readlines()[0][:-1]
-                        if wavname == stim_name:
-                            no_stim = False
+                    for t in search:
+                        spike_dir = os.path.join(cell_dir, t)
+                        stim_files = sorted(file for file in os.listdir(spike_dir) if 'stim' in file)
+                        for stim_file in stim_files:
+                            i = int(stim_file[4:])   # e.g., 'stim20'  --> '20'
+                            with open(os.path.join(spike_dir, stim_file)) as f:
+                                wavname = f.readlines()[0][:-1]
+                            if wavname == stim_name:
+                                no_stim = False
+                                break
+                        if not no_stim:
                             break
 
                     # some neurons may have responses to stims of this type, but not this one in particular;
