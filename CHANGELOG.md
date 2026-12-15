@@ -8,6 +8,8 @@ While the version is `0.x`, the public API may still change between minor releas
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-15
+
 ### Added
 - **`deepSTRF.models.audio.encoding`**: the encoders (`AudioEncodingModel`,
   Linear, LN, NRF, DNet, ConvNet2D, Transformer, StateNet, ICNet) in one
@@ -32,86 +34,6 @@ While the version is `0.x`, the public API may still change between minor releas
 - **`zip_members_download` / `zenodo_zip_members_download`** in
   `deepSTRF.utils.data_download`: extract selected files of a remote zip over
   HTTP range requests, CRC-checked and resumable.
-
-### Changed
-- **DNet output unit is stateful again**, as in Rahman et al. (2019): the
-  output activation (default `nn.Sigmoid`) is followed by a learnable
-  exponential decay per output neuron (`output_decay=True`). The default STRF
-  window is now 5 frames (`temporal_window_size=5`, 25 ms at 5-ms bins), since
-  hidden and output units carry their own memory.
-- **NRF and DNet normalise their hidden units with `nn.BatchNorm2d`** after the
-  STRF layer, instead of a per-timestep `CausalLayerNorm`, consistent with the
-  per-neuron BatchNorm of Linear / LinearNonlinear. In eval mode BatchNorm uses
-  frozen statistics, so the models stay strictly causal. Checkpoints saved
-  with the previous NRF / DNet layout do not load into the new classes.
-
-### Changed
-- **`ParametricDoubleExponential` threshold `s` now starts at 0** (was
-  `U(0.5, 1.5)`), the mean of a normalised drive, so inputs start on the rising
-  part of the curve instead of its flat floor. On sparse data the old init left
-  many neurons stuck in the floor with no gradient (NAT4 StateNet: 282 of 1083
-  cells; cc_norm 0.644 → 0.680 with the new init).
-
-### Deprecated
-- **Decoders: `n_neurons` is renamed `in_neurons`**, mirroring the encoders'
-  `out_neurons` (`AudioDecodingModel`, `WienerFilter`, `MeanTargetBaseline`).
-  `n_neurons=` still works for now, with a `FutureWarning`; a model built
-  with it saves and reloads under the new name. Positional calls are
-  unaffected.
-
-### Fixed
-
-- **Per-stimulus CCmax half-splits** (`compute_neuron_quality`, `compute_CCmax`).
-  The split-half correlation listed every split of the repeats in memory
-  (out of memory around 34 repeats) and kept the first 126 in lexicographic
-  order, so with more than 10 repeats the estimate depended on the order of
-  the trials; odd repeat counts always dropped the last repeat. It now uses
-  every split when there are at most `max_iters` of them (unchanged results
-  for even R <= 10) and otherwise draws `max_iters` random splits with a
-  fixed seed; with odd R the repeat left out varies across splits, and the
-  Spearman-Brown step now goes up to all R repeats
-  (`CCmax^2 = rho / (rho + (h/R)(1 - rho))`, h = R // 2), as in
-  `normalized_corrcoef(method='hsu')`, instead of the 2h repeats in the halves.
-  `normalized_corrcoef(method='hsu')` already used random splits and is
-  unchanged.
-- **CRCNS-AA2 listed 12 song ripples twice** (117 stimuli instead of 105).
-  Two cells (`rr3334_2_B`, `pupu0333_1_B`) file these wavs in their
-  `conspecific` folder as well as in `songrip`, with the same responses, and
-  the loader listed stimuli per class folder. Each wav is now listed once,
-  under its class in `stim_data.csv` (60 conspecific, 25 song ripples, 20 flat
-  ripples); every other response is unchanged. The response lookup also falls
-  back to a cell's other class folders.
-- **`normalized_corrcoef` / `StreamingCorrcoef`: three small biases in cc_norm.**
-  (1) Schoppe: the per-stimulus signal power is now weighted by `T_b - 1`
-  and the between-stimulus term by `W`, both over `W - 1`, the exact split
-  of the concatenated variance; weighting by `T_b` biased cc_norm down by
-  ~1 % on 10-30-bin clips. (2) Hsu: a generalised Spearman-Brown step
-  handles odd repeat counts and single-repeat stimuli (the fixed
-  `sqrt(2 rho / (1 + rho))` overestimated cc_norm by +1.8 % at R = 5 and
-  +5.5 % at R = 3). (3) A neuron with no stimulus of at least 2 repeats now
-  gets the raw cc (CCmax taken as 1) in both methods and in the streaming
-  metric, also when other neurons have repeats, and a `UserWarning` says
-  how many neurons this applies to. See `metrics_paradigm.md` §6.4.
-- **Espejo waveforms of the 3 s sounds are now aligned with their responses**
-  (`EspejoDataset(return_waveform=True)`). 93 of the 686 NAT sounds are 3 s
-  long and their cochleagrams start with 2.0 s of silence, not 0.5 s; their
-  waveforms were inset at 0.5 s, 1.5 s ahead of the responses. The inset is now
-  derived per sound from the cochleagram length. Cochleagram mode was not
-  affected.
-- **NAT4 est and val responses are now in the same units** (spike counts per
-  10-ms bin). The est responses used to be divided by the area's maximum count
-  (7 in A1, 8 in PEG) while the val responses stayed raw counts, so a model
-  trained on est predicted the val responses about 7x too low. Per-cell cc and
-  cc_norm were unaffected; MSE and any absolute response level were not.
-- **`ParametricDoubleExponential` no longer produces NaN gradients** for very
-  negative drive: the inner exponential overflowed (float32) and the backward
-  pass computed inf * 0. The exponent is now clamped where the output is
-  already exactly zero, so forward values are unchanged.
-- **`mse_loss` / `poisson_loss` are NaN-loud**: a neuron that has data but a NaN
-  prediction now makes the scalar loss NaN instead of being silently dropped by
-  `nanmean`. Neurons with no valid data are still skipped.
-
-### Added
 - **CRCNS-AA5 dataset** (`CRCNSAA5Dataset`) — awake, freely behaving zebra
   finches (Robotka, Gahr & Theunissen; Robotka et al. 2023, *Cell Reports*)
   hearing their full vocal repertoire (110 calls over 10 call types, songs,
@@ -142,8 +64,46 @@ While the version is `0.x`, the public API may still change between minor releas
     `'sequence'` level is unchanged; no leak-free split exists there.
   - `NeuralDataset.stim_to_iter_indices(stim_indices)`: maps the absolute
     stimulus indices these splits return to `Subset` indices.
+- **`Gosselin2025Dataset`**: mouse cochlear nucleus, inferior colliculus
+  (Neuropixels) and auditory cortex (2-photon) responses to the same 307
+  sounds (Gosselin et al. 2025, PLOS Biology; Zenodo, CC BY 4.0). Spectrogram,
+  waveform or auditory-nerve-model input, a leak-aware `group_split`, and a
+  slim ~1 GB cache.
+- **`Bagur2025Dataset`**: mouse inferior colliculus, thalamus and auditory
+  cortex, electrophysiology and 2-photon imaging, with waveform and
+  cochlear-model input and a leak-aware `group_split`.
+- **`Fitter` training options**, all off by default: `min_delta` (smallest
+  improvement that resets the patience), `reduce_lr_on_plateau` with
+  `lr_factor` / `lr_patience` / `lr_threshold` (one learning-rate drop on a
+  plateau), `patience_after_lr_drop`, `ema_decay` (evaluate and checkpoint an
+  exponential moving average of the weights), and `state_path` (save the full
+  training state every epoch and resume a killed run from it).
+- **`NeuralDataset.n_selected`**: the number of neurons the dataset returns
+  after a selection (`N_neurons` / `get_N()` keep the full count).
+- **`NeuralDataset.validate()` rejects NaN inside a real response**, naming
+  the offending `(stim, neuron)` pairs.
+- **Dataset licenses in the docs**: every dataset page states its license or
+  terms of use, with a summary table on the overview page. The default model
+  card of `save_pretrained` / `push_to_hub` gains a "Training data" section,
+  filled from the optional `dataset`, `dataset_url`, `dataset_license` and
+  `dataset_citation` metadata keys.
 
 ### Changed
+- **DNet output unit is stateful again**, as in Rahman et al. (2019): the
+  output activation (default `nn.Sigmoid`) is followed by a learnable
+  exponential decay per output neuron (`output_decay=True`). The default STRF
+  window is now 5 frames (`temporal_window_size=5`, 25 ms at 5-ms bins), since
+  hidden and output units carry their own memory.
+- **NRF and DNet normalise their hidden units with `nn.BatchNorm2d`** after the
+  STRF layer, instead of a per-timestep `CausalLayerNorm`, consistent with the
+  per-neuron BatchNorm of Linear / LinearNonlinear. In eval mode BatchNorm uses
+  frozen statistics, so the models stay strictly causal. Checkpoints saved
+  with the previous NRF / DNet layout do not load into the new classes.
+- **`ParametricDoubleExponential` threshold `s` now starts at 0** (was
+  `U(0.5, 1.5)`), the mean of a normalised drive, so inputs start on the rising
+  part of the curve instead of its flat floor. On sparse data the old init left
+  many neurons stuck in the floor with no gradient (NAT4 StateNet: 282 of 1083
+  cells; cc_norm 0.644 → 0.680 with the new init).
 - **`SincNet` peak-normalises its band-pass filters** (`normalize=True`, new
   default), as the reference SincNet (Ravanelli & Bengio 2018) and ICNet
   (Drakopoulos et al. 2025) code do. Previously the passband gain was ~1 and
@@ -203,8 +163,80 @@ While the version is `0.x`, the public API may still change between minor releas
   electrical pickup from the playback signal (up to 80 threshold crossings in
   5 ms within one trial, at the stimulus's loudest transients). See the AA2
   page; `drop_artifact_cells=False` restores the archive as released.
+- **`Wingert2026Dataset` has one stimulus per unique sound**, not one per
+  (sound, session): A1 goes from 6855 rows to 3706 sounds, and the 6 test
+  sequences from 296 rows to 6. `stim_meta['sessions']` (a sorted list)
+  replaces `stim_meta['session']`. Single-session loads are unchanged.
+- **`Le2025Dataset` computes its gammatone spectrogram on int16 sample
+  values**, as the authors do, so `log(P + 1)` actually compresses (it was
+  nearly linear on float samples). `Gammatonegram` gains `input_scale`
+  (default 32768) to match; `input_scale=1.0` restores the old front-end.
+- **`ParametricDoubleExponential` is increasing by construction** (the
+  curvature enters as `-exp(k)`, as in Thorson et al. 2015) and its baseline
+  and amplitude start near the scale of the responses. Half of the neurons
+  used to start anti-tuned, and fits on sparse data collapsed to the mean.
+- **`ICNet` factorises the encoder stride evenly** when `encoder_strides` is
+  not given (e.g. 441 -> `[7, 7, 3, 3, 1]` instead of `[1, 1, 1, 1, 441]`).
+- **`CRCNSAA2Dataset` raises a `ValueError`** on an unknown or miscased area
+  name, instead of a `KeyError` deep in loading.
+
+### Deprecated
+- **Decoders: `n_neurons` is renamed `in_neurons`**, mirroring the encoders'
+  `out_neurons` (`AudioDecodingModel`, `WienerFilter`, `MeanTargetBaseline`).
+  `n_neurons=` still works for now, with a `FutureWarning`; a model built
+  with it saves and reloads under the new name. Positional calls are
+  unaffected.
 
 ### Fixed
+- **Per-stimulus CCmax half-splits** (`compute_neuron_quality`, `compute_CCmax`).
+  The split-half correlation listed every split of the repeats in memory
+  (out of memory around 34 repeats) and kept the first 126 in lexicographic
+  order, so with more than 10 repeats the estimate depended on the order of
+  the trials; odd repeat counts always dropped the last repeat. It now uses
+  every split when there are at most `max_iters` of them (unchanged results
+  for even R <= 10) and otherwise draws `max_iters` random splits with a
+  fixed seed; with odd R the repeat left out varies across splits, and the
+  Spearman-Brown step now goes up to all R repeats
+  (`CCmax^2 = rho / (rho + (h/R)(1 - rho))`, h = R // 2), as in
+  `normalized_corrcoef(method='hsu')`, instead of the 2h repeats in the halves.
+  `normalized_corrcoef(method='hsu')` already used random splits and is
+  unchanged.
+- **CRCNS-AA2 listed 12 song ripples twice** (117 stimuli instead of 105).
+  Two cells (`rr3334_2_B`, `pupu0333_1_B`) file these wavs in their
+  `conspecific` folder as well as in `songrip`, with the same responses, and
+  the loader listed stimuli per class folder. Each wav is now listed once,
+  under its class in `stim_data.csv` (60 conspecific, 25 song ripples, 20 flat
+  ripples); every other response is unchanged. The response lookup also falls
+  back to a cell's other class folders.
+- **`normalized_corrcoef` / `StreamingCorrcoef`: three small biases in cc_norm.**
+  (1) Schoppe: the per-stimulus signal power is now weighted by `T_b - 1`
+  and the between-stimulus term by `W`, both over `W - 1`, the exact split
+  of the concatenated variance; weighting by `T_b` biased cc_norm down by
+  ~1 % on 10-30-bin clips. (2) Hsu: a generalised Spearman-Brown step
+  handles odd repeat counts and single-repeat stimuli (the fixed
+  `sqrt(2 rho / (1 + rho))` overestimated cc_norm by +1.8 % at R = 5 and
+  +5.5 % at R = 3). (3) A neuron with no stimulus of at least 2 repeats now
+  gets the raw cc (CCmax taken as 1) in both methods and in the streaming
+  metric, also when other neurons have repeats, and a `UserWarning` says
+  how many neurons this applies to. See `metrics_paradigm.md` §6.4.
+- **Espejo waveforms of the 3 s sounds are now aligned with their responses**
+  (`EspejoDataset(return_waveform=True)`). 93 of the 686 NAT sounds are 3 s
+  long and their cochleagrams start with 2.0 s of silence, not 0.5 s; their
+  waveforms were inset at 0.5 s, 1.5 s ahead of the responses. The inset is now
+  derived per sound from the cochleagram length. Cochleagram mode was not
+  affected.
+- **NAT4 est and val responses are now in the same units** (spike counts per
+  10-ms bin). The est responses used to be divided by the area's maximum count
+  (7 in A1, 8 in PEG) while the val responses stayed raw counts, so a model
+  trained on est predicted the val responses about 7x too low. Per-cell cc and
+  cc_norm were unaffected; MSE and any absolute response level were not.
+- **`ParametricDoubleExponential` no longer produces NaN gradients** for very
+  negative drive: the inner exponential overflowed (float32) and the backward
+  pass computed inf * 0. The exponent is now clamped where the output is
+  already exactly zero, so forward values are unchanged.
+- **`mse_loss` / `poisson_loss` are NaN-loud**: a neuron that has data but a NaN
+  prediction now makes the scalar loss NaN instead of being silently dropped by
+  `nanmean`. Neurons with no valid data are still skipped.
 - **`CausalGammatone` delayed its output by about `kernel_ms`.** The
   gammatone kernels were applied with `F.conv1d` (a cross-correlation)
   without being time-reversed, so the bank filtered with g(-t): still
@@ -245,6 +277,25 @@ While the version is `0.x`, the public API may still change between minor releas
   crcns.org and downloads from `download.crcns.org`, following the official
   CRCNS client, and resumes interrupted downloads. New helper:
   `crcns_file_list(dataset)`.
+- **`normalized_corrcoef` / `StreamingCorrcoef`: cc_norm over several
+  stimuli was inflated.** The correlation runs over the concatenated stimuli,
+  but the signal power was computed within each stimulus, so the differences
+  in mean response between stimuli entered the numerator and not the
+  denominator: a perfect prediction scored up to ~1.5. Both Schoppe and Hsu
+  now account for them. cc_norm values computed over several stimuli with
+  0.1.0 are too high; raw cc is unchanged.
+- **`concat_neural_datasets` (and `ds_a + ds_b`) dropped the selections of
+  the pooled datasets**: the neuron selection was reset and the stimulus
+  selection lost, so a dataset filtered before pooling came back whole. Each
+  source's selection is now carried over.
+- **`Wingert2026Dataset` lost neurons when sessions played a sound at
+  different lengths** (in the pooled A1 load, 1680 of 2128 neurons lost the
+  test sequences and 727 lost every sound). The sound's length is now the
+  shortest presentation.
+- **`Le2025Dataset(return_waveform=True)` binned the responses at the audio
+  sample rate.** They are now binned at `dt_ms`, identical to spectrogram
+  mode.
+- **`CRCNSAC1Dataset` stimuli have a unique `stim_meta['name']`.**
 
 ## [0.1.0] - 2026-06-03
 
@@ -273,5 +324,6 @@ First public release, available on PyPI: `pip install deepSTRF`.
 - **Packaging** — published to PyPI via GitHub Actions Trusted Publishing
   (OIDC); ships inline type hints (PEP 561 `py.typed`).
 
-[Unreleased]: https://github.com/urancon/deepSTRF/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/urancon/deepSTRF/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/urancon/deepSTRF/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/urancon/deepSTRF/releases/tag/v0.1.0
