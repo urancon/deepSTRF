@@ -232,8 +232,13 @@ def concat_neural_datasets(datasets: Sequence[NeuralDataset],
     NeuralDataset
         A fresh instance. Its concrete type is the most-specific class that
         is a superclass of every input (``type(datasets[0])`` when all
-        inputs share a type, otherwise walks the MRO). Neuron selection is
-        reset (``self.I = []``).
+        inputs share a type, otherwise walks the MRO). The neuron and stim
+        selections of the inputs are kept, shifted to the output's indices:
+        a source filtered to some neurons (``select_pop_by_*``) or stims
+        (``select_stims*``) contributes only those, while a source without a
+        selection contributes all of its neurons or stims. The full grid is
+        still stored, so ``reset_pop_selection()`` / ``reset_stim_selection()``
+        on the output expose every neuron and stim of every source.
 
     Notes
     -----
@@ -327,6 +332,22 @@ def concat_neural_datasets(datasets: Sequence[NeuralDataset],
         for s_idx in range(len(d.stim_meta)):
             responses.append(prefix + list(d.responses[s_idx]) + suffix)
     out.responses = responses
+
+    # carry over each source's neuron and stim selections, shifted by the
+    # source's offset. A source without a selection contributes all of its
+    # neurons (or stims) as soon as any other source has one, so the pooled
+    # dataset exposes exactly the union of what each source exposed.
+    if any(d.I for d in datasets):
+        out.I = [N_cum[k] + n
+                 for k, d in enumerate(datasets)
+                 for n in (d.I if d.I else range(d.N_neurons))]
+    if any(d.S_sel is not None for d in datasets):
+        S_off, out.S_sel = 0, []
+        for d in datasets:
+            S_d = len(d.stim_meta)
+            out.S_sel += [S_off + s
+                          for s in (d.S_sel if d.S_sel is not None else range(S_d))]
+            S_off += S_d
 
     out.validate()
     return out
