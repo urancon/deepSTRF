@@ -62,3 +62,44 @@ def test_artifact_cells_excluded_and_no_bursts_left():
     assert len(ds.nrn_meta) == len(raw.nrn_meta) - len(ARTIFACT_CELLS)
     peak = max(float(torch.nan_to_num(r, nan=0.0).max()) for row in ds.responses for r in row)
     assert peak < 10, f"a remaining cell still has {peak} spikes in one 5-ms bin"
+
+
+def _toy_cells(root, layout):
+    """``layout``: {cell: {class: [wav, ...]}} -> all_cells/<cell>/<class>/stimK files."""
+    for cell, classes in layout.items():
+        for cls, wavs in classes.items():
+            d = root / cell / cls
+            d.mkdir(parents=True)
+            for k, w in enumerate(wavs, 1):
+                (d / f"stim{k}").write_text(w + "\n")
+    return str(root) + "/"
+
+
+def test_stim_ids_one_class_per_wav(tmp_path):
+    """A wav filed under two class folders (as in rr3334_2_B / pupu0333_1_B) is listed once,
+    under its class in stim_data.csv; a wav the csv does not class keeps its folder."""
+    from deepSTRF.datasets.audio.crcns_aa2 import get_stim_ids_from_folders
+    cells = _toy_cells(tmp_path, {
+        "a_1_A": {"songrip": ["r1.wav", "r2.wav"], "conspecific": ["s1.wav", "s2.wav"]},
+        "b_1_B": {"songrip": ["r1.wav", "r2.wav"], "conspecific": ["s1.wav", "r1.wav", "r2.wav"]},
+        "c_1_A": {"conspecific": ["x.wav"]},
+    })
+    classes = {"r1.wav": "songrip", "r2.wav": "songrip", "s1.wav": "conspecific",
+               "s2.wav": "conspecific", "x.wav": "unknown"}
+    d = get_stim_ids_from_folders(cells, wav_classes=classes)
+    assert d["songrip"] == ["r1.wav", "r2.wav"]
+    assert d["conspecific"] == ["s1.wav", "s2.wav", "x.wav"]
+    assert d["flatrip"] == []
+    # a wav found only in the wrong folder still goes to its csv class
+    cells2 = _toy_cells(tmp_path / "two", {"d_1_A": {"conspecific": ["r9.wav"]}})
+    d2 = get_stim_ids_from_folders(cells2, wav_classes={"r9.wav": "songrip"})
+    assert d2 == {"songrip": ["r9.wav"], "flatrip": [], "conspecific": []}
+
+
+def test_no_duplicate_stimuli():
+    """Every wav appears once (12 song ripples used to be listed twice, see README)."""
+    ds = CRCNSAA2Dataset(path=_aa2_path(), areas=("Field_L", "mld", "OV", "CM", "None"))
+    names = [m["name"] for m in ds.stim_meta]
+    assert len(names) == len(set(names)) == 105
+    types = [m["type"] for m in ds.stim_meta]
+    assert (types.count("conspecific"), types.count("songrip"), types.count("flatrip")) == (60, 25, 20)

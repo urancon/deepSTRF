@@ -26,7 +26,8 @@ together. See the warning on the AA1 page for details.
 **Population fitting:** ✅
 
 **Description of Stimuli:**
-- 72 clips of conspecific vocalizations, 20 clips of flat ripples, and 25 clips of song ripples up to 5 s duration.
+- 60 clips of conspecific vocalizations, 20 clips of flat ripples, and 25 clips of song ripples (105 in all), up to 5 s duration.
+- Two cells (`rr3334_2_B`, `pupu0333_1_B`) also file 12 of the song ripples in their `conspecific` folder, with the same responses. The loader lists each wav once, under its class in `stim_data.csv`; versions before 0.1.1 listed these 12 twice (117 stimuli, 72 "conspecific").
 - Sample rate @ 32 kHz and 16 bit precision
 - Up to 10-20 response trials for a given stimulus
 
