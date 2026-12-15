@@ -78,6 +78,10 @@ While the version is `0.x`, the public API may still change between minor releas
   plateau), `patience_after_lr_drop`, `ema_decay` (evaluate and checkpoint an
   exponential moving average of the weights), and `state_path` (save the full
   training state every epoch and resume a killed run from it).
+- **`StreamingCorrcoef`** (`deepSTRF.metrics`): raw cc and cc_norm
+  accumulated batch by batch from per-neuron sums, so scoring a large dataset
+  no longer needs one dense `(S, N, R, T)` tensor. The `Fitter` uses it for
+  any metric with `reset` / `update` / `compute`.
 - **`NeuralDataset.n_selected`**: the number of neurons the dataset returns
   after a selection (`N_neurons` / `get_N()` keep the full count).
 - **`NeuralDataset.validate()` rejects NaN inside a real response**, naming
