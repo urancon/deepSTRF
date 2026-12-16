@@ -68,10 +68,12 @@ class NeuralModel(nn.Module, ABC):
         kwargs into ``self._init_kwargs``.
 
         The capture only fires for the *leaf* class — ``super().__init__``
-        calls cascading through intermediate wrappers no-op. Non-JSON values
-        (e.g. an ``nn.Module`` passed for ``prefiltering``) are silently
-        dropped; they have to be re-supplied via ``from_pretrained(...,
-        extra_kwargs=...)``.
+        calls cascading through intermediate wrappers no-op. The standard output
+        activations (``nn.Identity`` and the parametric activations) are
+        recorded as ``{"_module": ..., "kwargs": ...}`` and rebuilt on load.
+        Other non-JSON values (e.g. an ``nn.Module`` passed for
+        ``prefiltering``) are silently dropped; they have to be re-supplied via
+        ``from_pretrained(..., extra_kwargs=...)``.
         """
         super().__init_subclass__(**kwargs)
         if "__init__" not in cls.__dict__:
