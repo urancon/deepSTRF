@@ -277,9 +277,47 @@ def _capture_kwargs(sig: inspect.Signature, self, args: tuple, kw: dict) -> dict
             inspect.Parameter.VAR_KEYWORD,
         ):
             continue
+        enc = encode_module(val)
+        if enc is not None:
+            captured[name] = enc
+            continue
         try:
             json.dumps(val)
         except (TypeError, ValueError):
             continue
         captured[name] = val
     return captured
+
+
+# Modules a checkpoint config can record and rebuild: the standard output
+# activations. Others (prefilters, front-ends, custom modules) are dropped from
+# the config and have to be re-supplied through ``extra_kwargs``.
+def _serialisable_modules() -> dict:
+    from deepSTRF.models import activations as act
+    return {"Identity": nn.Identity,
+            "ParametricSigmoid": act.ParametricSigmoid,
+            "ParametricDoubleExponential": act.ParametricDoubleExponential,
+            "ParametricSoftplus": act.ParametricSoftplus}
+
+
+def encode_module(val) -> Optional[dict]:
+    """``{"_module": <class name>, "kwargs": {...}}`` for a module the config
+    can rebuild (exact class match), else ``None``."""
+    if not isinstance(val, nn.Module):
+        return None
+    name = type(val).__name__
+    cls = _serialisable_modules().get(name)
+    if cls is None or type(val) is not cls:
+        return None
+    kwargs = val.get_config() if hasattr(val, "get_config") else {}
+    return {"_module": name, "kwargs": kwargs}
+
+
+def decode_module(val):
+    """Inverse of :func:`encode_module`; other values pass through unchanged."""
+    if isinstance(val, dict) and set(val) == {"_module", "kwargs"}:
+        cls = _serialisable_modules().get(val["_module"])
+        if cls is None:
+            raise ValueError(f"cannot rebuild module {val['_module']!r} from a config")
+        return cls(**val["kwargs"])
+    return val

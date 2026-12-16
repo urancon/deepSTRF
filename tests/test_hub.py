@@ -194,3 +194,60 @@ def test_from_pretrained_returns_metadata_when_requested(tmp_path, statenet_pop)
     model, meta = StateNet.from_pretrained(save_dir, return_metadata=True)
     assert isinstance(model, StateNet)
     assert meta == {"k": "v"}
+
+
+# ---------------------------------------------------------------------------
+# Output activations and library versions in config.json (0.1.2)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("make_act", [
+    lambda n: __import__("deepSTRF.models.activations", fromlist=["x"])
+        .ParametricDoubleExponential(n, non_negative_output=False),
+    lambda n: __import__("deepSTRF.models.activations", fromlist=["x"])
+        .ParametricSigmoid(n, bias=False),
+    lambda n: __import__("deepSTRF.models.activations", fromlist=["x"])
+        .ParametricSoftplus(n, non_negative_output=False),
+    lambda n: torch.nn.Identity(),
+], ids=["dexp", "sigmoid", "softplus", "identity"])
+def test_roundtrip_activation_no_extra_kwargs(tmp_path, make_act):
+    torch.manual_seed(0)
+    m = StateNet(n_frequency_bands=34, hidden_channels=4, kernel_size=7, stride=3,
+                 connectivity="LC", rnn_type="GRU", out_neurons=5,
+                 output_activation=make_act(5)).eval()
+    save_pretrained_to_dir(m, tmp_path)
+    m2, _ = load_pretrained_from_dir(StateNet, tmp_path)
+    m2.eval()
+    a, a2 = m.readout.activation, m2.readout.activation
+    assert type(a2) is type(a)
+    for attr in ("N", "bias", "non_negative_output"):
+        assert getattr(a2, attr, None) == getattr(a, attr, None)
+    x = torch.randn(2, 1, 34, 40)
+    with torch.no_grad():
+        assert torch.equal(m(x), m2(x))
+
+
+def test_unknown_module_kwarg_still_dropped():
+    m = Linear(n_frequency_bands=34, temporal_window_size=9, out_neurons=5,
+               output_activation=torch.nn.ReLU())
+    assert "output_activation" not in m._init_kwargs
+
+
+def test_config_has_versions(tmp_path, statenet_pop):
+    import deepSTRF
+    save_pretrained_to_dir(statenet_pop, tmp_path)
+    cfg = json.loads((tmp_path / CONFIG_FILE).read_text())
+    assert cfg["_deepstrf_version"] == deepSTRF.__version__
+    assert cfg["_torch_version"] == torch.__version__
+    load_pretrained_from_dir(StateNet, tmp_path)          # version keys not passed to __init__
+
+
+def test_load_legacy_config(tmp_path, statenet_pop):
+    """A 0.1.1-style config (no _module entries, no version keys) still loads."""
+    save_pretrained_to_dir(statenet_pop, tmp_path)
+    cfg = json.loads((tmp_path / CONFIG_FILE).read_text())
+    for k in [k for k in cfg if k.startswith("_") and k != "_model_class"]:
+        del cfg[k]
+    cfg = {k: v for k, v in cfg.items() if not isinstance(v, dict)}
+    (tmp_path / CONFIG_FILE).write_text(json.dumps(cfg))
+    m2, _ = load_pretrained_from_dir(StateNet, tmp_path)
+    assert m2.O == 8

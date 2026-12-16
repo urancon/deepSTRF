@@ -111,6 +111,11 @@ def save_pretrained_to_dir(
     # caller picks the class explicitly.
     config = dict(init_kwargs)
     config["_model_class"] = type(model).__name__
+    # environment fingerprint: a checkpoint reloads only into a library whose model
+    # classes match; record what it was saved with
+    from deepSTRF import __version__ as _deepstrf_version
+    config["_deepstrf_version"] = _deepstrf_version
+    config["_torch_version"] = torch.__version__
     (save_dir / CONFIG_FILE).write_text(
         json.dumps(config, indent=2, sort_keys=True) + "\n"
     )
@@ -187,6 +192,11 @@ def load_pretrained_from_dir(
             f"Continuing — set strict=False if state_dict keys diverge.",
             stacklevel=2,
         )
+
+    # other bookkeeping keys (_deepstrf_version, _torch_version, ...) are not __init__ args
+    config = {k: v for k, v in config.items() if not k.startswith("_")}
+    from deepSTRF.models.neural_model import decode_module
+    config = {k: decode_module(v) for k, v in config.items()}
 
     if extra_kwargs:
         config = {**config, **extra_kwargs}
@@ -344,7 +354,7 @@ def _training_data_section(metadata: Optional[dict]) -> list:
 def _default_model_card(model: nn.Module, config: dict, metadata: Optional[dict]) -> str:
     """Generate a minimal model card so the Hub repo isn't blank."""
     cls_name = type(model).__name__
-    config_view = {k: v for k, v in config.items() if k != "_model_class"}
+    config_view = {k: v for k, v in config.items() if not k.startswith("_")}
     lines = [
         "---",
         "library_name: deepSTRF",
