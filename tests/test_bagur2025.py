@@ -215,6 +215,10 @@ def test_metadata_keys_gosselin_lacked(ds_2p, ds_ephys):
     (dict(areas="IC", method="ephys", dt_ms=3), ValueError, "dt_ms"),
     (dict(areas="IC", method="2p", dt_ms=5), ValueError, "dt_ms"),
     (dict(areas="IC", method="2p", smooth=True), ValueError, "already smoothed"),
+    (dict(areas="IC", method="ephys", fine_dt_ms=5.0), ValueError, "fine_dt_ms"),
+    (dict(areas="IC", method="2p", fine_dt_ms=5.0, return_waveform=True), ValueError, "fine_dt_ms"),
+    (dict(areas="IC", method="ephys", audio_fs=128000), ValueError, "audio_fs"),
+    (dict(areas="TH", method="2p", audio_fs=128000, return_waveform=True), ValueError, "audio_fs"),
     (dict(method="2p"), TypeError, "areas"),
     (dict(areas="IC"), TypeError, "method"),
 ])
@@ -354,3 +358,49 @@ def test_download_accepts_string_areas(tmp_path, monkeypatch):
     assert "Data_ICE.mat" in got and "AnatInfo_ICE.mat" in got
     with pytest.raises(ValueError, match="AC"):
         bp.download_bagur2025(tmp_path, areas="AC", method="ephys")
+
+
+# ------------------------------------------------- 0.1.2: fine input (2p), resampling
+def test_2p_fine_input(release, tmp_path):
+    import math
+    import torch
+    from deepSTRF.datasets.audio import _trial_audio as ta
+    root, _ = release
+    frames = Bagur2025Dataset(str(root), areas="TH", method="2p", cache_dir=str(tmp_path))
+    ds = Bagur2025Dataset(str(root), areas="TH", method="2p", fine_dt_ms=5.0,
+                          cache_dir=str(tmp_path))
+    T_fr = frames.stims[0].shape[-1]
+    n_fine = math.ceil(T_fr * frames.dt / 5.0 - 1e-9)
+    assert ds.dt == frames.dt and ds.fine_dt == 5.0
+    assert ds.stims[0].shape[-1] == n_fine
+    ref = ta.logspec_trial(bs.load_wav_int16(root / "sounds" / "Sounds", ds.stim_meta[0]["name"]),
+                           n_fine, 5.0, 2000.0, 64000.0, 6, ds._onset_samples())
+    assert np.array_equal(ds.stims[0][0].numpy(), ref)
+    W = ds.frame_pool_weights
+    assert W.shape == (T_fr, n_fine)
+    assert torch.allclose(W.sum(1), torch.ones(T_fr))
+    for k in range(T_fr):        # no fine bin starting at or after frame k's end
+        late = torch.arange(n_fine) * 5.0 >= (k + 1) * frames.dt
+        assert (W[k, late] == 0).all()
+
+
+def test_ephys_waveform_resampled(release, tmp_path):
+    import torch
+    import torchaudio
+    root, _ = release
+    nat = Bagur2025Dataset(str(root), areas="IC", method="ephys", return_waveform=True,
+                           cache_dir=str(tmp_path))
+    res = Bagur2025Dataset(str(root), areas="IC", method="ephys", return_waveform=True,
+                           audio_fs=128000, cache_dir=str(tmp_path))
+    assert res.audio_fs == 128000
+    assert torch.equal(res.stims[0], torchaudio.functional.resample(nat.stims[0], 192000, 128000))
+
+
+def test_frame_pool():
+    import torch
+    from deepSTRF.utils import frame_pool
+    W = torch.tensor([[0.5, 0.5, 0.0, 0.0], [0.0, 0.0, 0.5, 0.5]])
+    pred = torch.arange(10.0).reshape(1, 2, 1, 5)          # one extra fine bin is ignored
+    out = frame_pool(pred, W)
+    assert out.shape == (1, 2, 1, 2)
+    assert torch.equal(out[0, 0, 0], torch.tensor([0.5, 2.5]))

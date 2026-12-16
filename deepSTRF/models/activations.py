@@ -118,6 +118,11 @@ class ParametricSigmoid(nn.Module):
             return None
         return F.softplus(self._raw_a) if self.non_negative_output else self._raw_a
 
+    def get_config(self) -> dict:
+        """Constructor arguments, so the module can be rebuilt (checkpoints)."""
+        return {"num_features": self.N, "bias": self.bias,
+                "non_negative_output": self.non_negative_output}
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = self.b * torch.sigmoid((x - self.c) / self.d)
         if self.bias:
@@ -247,6 +252,11 @@ class ParametricDoubleExponential(nn.Module):
             return None
         return F.softplus(self._raw_b) if self.non_negative_output else self._raw_b
 
+    def get_config(self) -> dict:
+        """Constructor arguments, so the module can be rebuilt (checkpoints)."""
+        return {"num_features": self.N, "bias": self.bias,
+                "non_negative_output": self.non_negative_output}
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # Gain enters as -exp(k) (Thorson 2015 / NEMS), which is negative for ANY real k, so
         # the curve is monotonically INCREASING by construction. See the class docstring.
@@ -350,6 +360,10 @@ class ParametricSoftplus(nn.Module):
     def b(self) -> torch.Tensor:
         """Per-neuron additive baseline, post-reparameterisation."""
         return F.softplus(self._raw_b) if self.non_negative_output else self._raw_b
+
+    def get_config(self) -> dict:
+        """Constructor arguments, so the module can be rebuilt (checkpoints)."""
+        return {"num_features": self.N, "non_negative_output": self.non_negative_output}
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         beta = self.beta

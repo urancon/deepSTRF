@@ -28,6 +28,7 @@ import torch
 from deepSTRF.datasets.audio.audio_dataset import AudioNeuralDataset
 from deepSTRF.datasets.audio._logspectrogram import n_bands_for
 from deepSTRF.datasets.audio import _gosselin2025_stims as gs
+from deepSTRF.datasets.audio import _trial_audio as _ta
 from deepSTRF.datasets.audio import _gosselin2025_cochlear as gc
 from deepSTRF.datasets.audio import _gosselin2025_prepare as gp
 from deepSTRF.datasets.audio import _gosselin2025_split as gsplit
@@ -85,6 +86,7 @@ class Gosselin2025Dataset(AudioNeuralDataset):
                  fmax: float = 64000.0,
                  bins_per_octave: int = 6,
                  window_ms: Optional[float] = None,
+                 fine_dt_ms: Optional[float] = None,
                  cochlear_channels: str = "ihc",
                  cochlear_transform: Optional[str] = None,
                  smooth: bool = False,
@@ -113,7 +115,10 @@ class Gosselin2025Dataset(AudioNeuralDataset):
             Hand out the raw ``(1, T_audio)`` trial waveform at 192 kHz
             (int16 / 32768, absolute level kept) instead of a spectrogram.
         audio_fs : int, default 192000
-            Waveform sample rate. Only the native rate is supported.
+            Waveform sample rate. Another rate resamples the trial waveforms
+            (``return_waveform=True`` only; torchaudio's resampler); each bin
+            must remain a whole number of samples (e.g. 128000 Hz, whose
+            Nyquist frequency is the spectrogram's 64 kHz top).
         spec_backend : {"logspec", "cochlear_model"}, default "logspec"
             ``"logspec"``: log-spaced Hamming spectrogram in dB with a fixed
             absolute floor (16-bit quantisation noise), so level differences
@@ -122,7 +127,16 @@ class Gosselin2025Dataset(AudioNeuralDataset):
         fmin, fmax, bins_per_octave : float, float, int
             Spectrogram bands (logspec only): 2-64 kHz at 6 / octave = 31.
         window_ms : float, optional
-            Spectrogram analysis window; default ``2 * dt_ms``.
+            Spectrogram analysis window; default ``2 * dt_ms`` (``2 * fine_dt_ms``
+            with a fine input).
+        fine_dt_ms : float, optional
+            AC only: give the model a spectrogram binned at ``fine_dt_ms`` (e.g. 5,
+            as the spike data) instead of at the 43.5 ms imaging frames. The
+            responses stay at the frames; ``frame_pool_weights`` is the
+            ``(T_frames, T_fine)`` matrix that averages a fine prediction onto
+            the frames (:func:`deepSTRF.utils.frame_pool`). Each frame averages
+            the fine bins overlapping it, so a pooled causal prediction looks
+            ahead by less than one fine bin at a frame's end.
         cochlear_channels : {"ihc", "fibres"}, default "ihc"
             ``"ihc"``: 51 channels, the mean rate of each inner hair cell's
             fibres. ``"fibres"``: all 691 model fibres (reads
@@ -148,7 +162,9 @@ class Gosselin2025Dataset(AudioNeuralDataset):
             raise ValueError(f"unknown area(s) {bad}; choose from {AREAS}")
         areas = tuple(a for a in AREAS if a in asked)          # canonical order CN, IC, AC
         self._check_args(areas, dt_ms, return_waveform, audio_fs, spec_backend,
-                         cochlear_channels, cochlear_transform, smooth)
+                         cochlear_channels, cochlear_transform, smooth, fine_dt_ms)
+        self._target_fs = int(audio_fs)
+        self.fine_dt = None if fine_dt_ms is None else float(fine_dt_ms)
         is_ac = areas == ("AC",)
         dt = (gs.AC_DT_MS if is_ac else 1.0) if dt_ms is None else float(dt_ms)
 
@@ -208,7 +224,7 @@ class Gosselin2025Dataset(AudioNeuralDataset):
     # ------------------------------------------------------------------ checks
     @staticmethod
     def _check_args(areas, dt_ms, return_waveform, audio_fs, spec_backend,
-                    cochlear_channels, cochlear_transform, smooth):
+                    cochlear_channels, cochlear_transform, smooth, fine_dt_ms=None):
         if not areas:
             raise ValueError(f"unknown area(s); choose from {AREAS}")
         if "AC" in areas and len(areas) > 1:
@@ -224,8 +240,18 @@ class Gosselin2025Dataset(AudioNeuralDataset):
         elif dt_ms is not None and float(dt_ms) not in EPHYS_DT_CHOICES:
             raise ValueError(f"CN/IC dt_ms must be one of {EPHYS_DT_CHOICES} ms so that the "
                              f"200 ms onset and the 900 ms window fall on bin edges (got {dt_ms}).")
-        if audio_fs != gs.NATIVE_FS:
-            raise ValueError(f"audio_fs must be the native {gs.NATIVE_FS} (got {audio_fs}).")
+        if audio_fs != gs.NATIVE_FS and not return_waveform:
+            raise ValueError(f"audio_fs={audio_fs}: resampling applies to the waveform input "
+                             f"(return_waveform=True); spectrograms use the native "
+                             f"{gs.NATIVE_FS} Hz.")
+        if fine_dt_ms is not None:
+            if areas != ("AC",):
+                raise ValueError("fine_dt_ms is for AC (2-photon frames); CN / IC set dt_ms.")
+            if return_waveform or spec_backend != "logspec":
+                raise ValueError("fine_dt_ms gives a fine logspec input; it excludes "
+                                 "return_waveform and spec_backend='cochlear_model'.")
+            if float(fine_dt_ms) <= 0:
+                raise ValueError(f"fine_dt_ms must be positive (got {fine_dt_ms}).")
         if spec_backend not in SPEC_BACKENDS:
             raise ValueError(f"spec_backend must be one of {SPEC_BACKENDS} (got {spec_backend!r}).")
         if return_waveform and spec_backend == "cochlear_model":
@@ -311,10 +337,20 @@ class Gosselin2025Dataset(AudioNeuralDataset):
             for m in self.stim_meta:
                 buf = gs.trial_waveform(gs.load_wav_int16(wdir, m["name"]), T, hop) / 32768.0
                 self.stims.append(torch.from_numpy(buf.astype(np.float32))[None])
+            if self._target_fs != gs.NATIVE_FS:
+                self.stims = _ta.resample_trial_waveforms(
+                    self.stims, gs.NATIVE_FS, self._target_fs,
+                    _ta.whole_hop(dt, self._target_fs))
+                self.audio_fs = self._target_fs
             return
+        n_bins, spec_dt = T, dt
+        if self.fine_dt is not None:
+            n_bins, spec_dt = _ta.fine_n_bins(T, dt, self.fine_dt), self.fine_dt
+            self.frame_pool_weights = torch.from_numpy(
+                _ta.overlap_weights(n_bins, spec_dt, dt, T)).float()
         for m in self.stim_meta:
-            spec = gs.logspec_trial(gs.load_wav_int16(wdir, m["name"]), T, dt, fmin, fmax, bpo,
-                                    window_ms)
+            spec = gs.logspec_trial(gs.load_wav_int16(wdir, m["name"]), n_bins, spec_dt, fmin,
+                                    fmax, bpo, window_ms)
             self.stims.append(torch.from_numpy(spec)[None])
         self.F = int(self.stims[0].shape[1])
 

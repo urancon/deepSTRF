@@ -457,3 +457,32 @@ if __name__ == "__main__":
     aa1 = CRCNSAA1Dataset('../deepSTRF/datasets/audio/CRCNS_AA1/data/', areas=('MLd', 'Field_L'), stimuli=('conspecific, flatrip'))
     aa2 = CRCNSAA2Dataset('../deepSTRF/datasets/audio/CRCNS_AA2/data/', areas=('MLd', 'OV', 'CM'), stimuli=('conspecific', 'songrip'))
     aa12 = concatenate_datasets(aa1, aa2)
+
+
+def frame_pool(pred: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
+    """Average a fine-time-grid prediction onto coarser frames.
+
+    For datasets that give the model a finer input than their response bins
+    (e.g. ``Gosselin2025Dataset`` / ``Bagur2025Dataset`` with ``fine_dt_ms``,
+    whose 2-photon responses are sampled at the imaging frames), the model
+    predicts on the fine grid and its prediction is averaged onto each frame.
+
+    Parameters
+    ----------
+    pred : torch.Tensor
+        Prediction on the fine grid, ``(..., T_fine')`` with
+        ``T_fine' >= T_fine``; bins beyond ``T_fine`` are ignored.
+    weights : torch.Tensor
+        ``(T_frames, T_fine)`` averaging matrix whose rows sum to 1, e.g. the
+        dataset's ``frame_pool_weights``.
+        A fine bin that straddles a frame boundary counts in both frames, in
+        proportion to its overlap, so a frame sees less than one fine bin
+        past its end.
+
+    Returns
+    -------
+    torch.Tensor
+        ``(..., T_frames)``.
+    """
+    w = weights.to(device=pred.device, dtype=pred.dtype)
+    return pred[..., :w.shape[1]] @ w.T

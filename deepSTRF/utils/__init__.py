@@ -9,6 +9,7 @@ overlays) see :mod:`deepSTRF.utils.plotting`.
 
 from .data import (
     concat_neural_datasets,
+    frame_pool,
     hanning_smooth,
     neural_collate,
     ResponseSmoothingTransform,
@@ -23,6 +24,7 @@ from .plotting import (
 __all__ = [
     "compare_wav2spec_to_groundtruth",
     "concat_neural_datasets",
+    "frame_pool",
     "hanning_smooth",
     "neural_collate",
     "ResponseSmoothingTransform",

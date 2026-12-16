@@ -411,6 +411,123 @@ class DNet(AudioEncodingModel):
         return full[hidden_idx, 0]
 
 
+class _CausalDepthwiseFIR(nn.Module):
+    """Depthwise ``Conv1d`` (one FIR filter per channel) with causal left padding."""
+
+    def __init__(self, n_channels: int, kernel_size: int):
+        super().__init__()
+        self.pad = nn.ConstantPad1d((kernel_size - 1, 0), 0.0)
+        self.conv = nn.Conv1d(n_channels, n_channels, kernel_size,
+                              groups=n_channels, bias=False)
+
+    def forward(self, x):
+        return self.conv(self.pad(x))
+
+
+class WingertCNN(AudioEncodingModel):
+    """
+    Population CNN of Pennington & David (2023) and Wingert et al. (2026): two
+    rank-1 separable spectro-temporal blocks, a dense bottleneck, and a
+    per-neuron readout.
+
+    Architecture::
+
+        input              (B, 1, F, T)
+          ↓ prefilter      (B, C_in, F, T)
+          ↓ 1x1 conv over C_in*F bands -> block1_channels   (spectral mixing)
+          ↓ causal depthwise FIR (block1_taps) + ReLU        (temporal filter)
+          ↓ 1x1 conv -> block2_channels
+          ↓ causal depthwise FIR (block2_taps) + ReLU
+          ↓ 1x1 conv -> dense_hidden + ReLU                  (shared bottleneck)
+          ↓ 1x1 conv -> N                                    (per-neuron readout)
+          ↓ output_activation
+        output             (B, N, 1, T)
+
+    Every temporal filter is left-padded, so the model is strictly causal; its
+    receptive field is ``block1_taps + block2_taps - 1`` frames.
+
+    Parameters
+    ----------
+    n_frequency_bands : int, default 32
+        Number of input frequency bands ``F``.
+    block1_channels, block2_channels : int, default 90, 100
+        Channels of the two separable blocks.
+    block1_taps, block2_taps : int, default 15, 10
+        Lengths (frames) of the two causal FIR filters.
+    dense_hidden : int, default 100
+        Width of the shared dense bottleneck.
+    out_neurons : int, default 1
+        Number of output neurons ``N``.
+    output_activation : nn.Module, optional
+        Pointwise output nonlinearity applied per neuron (e.g.
+        :class:`~deepSTRF.models.activations.ParametricDoubleExponential`,
+        the head of the original model). Default ``nn.Identity``.
+    prefiltering : nn.Module, optional
+        Optional spectrogram prefilter.
+    wav2spec : nn.Module, optional
+        Optional waveform front-end.
+
+    References
+    ----------
+    Pennington & David (2023). "A convolutional neural network provides
+    a generalizable model of natural sound coding by neural populations
+    in auditory cortex." PLOS Comp. Biol. 19(5): e1011110.
+    https://doi.org/10.1371/journal.pcbi.1011110
+
+    Wingert, Parida, Norman-Haignere & David (2026). "Convolutional neural
+    network models describe the encoding subspace of local circuits in
+    auditory cortex." Nature Neuroscience.
+    https://doi.org/10.1038/s41593-026-02216-0
+
+    Notes
+    -----
+    The default widths are the original model's. deepSTRF fits one model to a
+    whole population, so the readout spans every neuron of a dataset rather
+    than one recording site.
+    """
+
+    def __init__(self, n_frequency_bands: int = 32,
+                 block1_channels: int = 90, block2_channels: int = 100,
+                 block1_taps: int = 15, block2_taps: int = 10,
+                 dense_hidden: int = 100,
+                 out_neurons: int = 1,
+                 output_activation: nn.Module = None,
+                 prefiltering: nn.Module = None,
+                 wav2spec: nn.Module = None):
+        super().__init__(
+            n_frequency_bands=n_frequency_bands,
+            temporal_window_size=block1_taps + block2_taps,
+            out_neurons=out_neurons,
+            prefiltering=prefiltering,
+            wav2spec=wav2spec,
+        )
+        self.core = nn.Sequential(
+            nn.Conv1d(self.C_in * self.F, block1_channels, 1, bias=True),
+            _CausalDepthwiseFIR(block1_channels, block1_taps), nn.ReLU(),
+            nn.Conv1d(block1_channels, block2_channels, 1, bias=True),
+            _CausalDepthwiseFIR(block2_channels, block2_taps), nn.ReLU(),
+            nn.Conv1d(block2_channels, dense_hidden, 1, bias=True), nn.ReLU(),
+        )
+        self.dense_to_cells = nn.Conv1d(dense_hidden, self.O, 1, bias=True)
+        self.activation = output_activation if output_activation is not None else nn.Identity()
+
+    @property
+    def readout(self):
+        # base-class compat (validate(), Fitter's per-cell restore): the per-neuron
+        # projection AND output activation. Built on the fly, not registered, so the
+        # weights appear once in the state_dict.
+        return nn.ModuleList([self.dense_to_cells, self.activation])
+
+    def forward(self, x):
+        x = self.wav2spec(x)
+        x = self.prefiltering(x)                            # (B, C_in, F, T)
+        B = x.shape[0]
+        x = x.reshape(B, self.C_in * self.F, x.shape[-1])   # (B, C_in*F, T)
+        x = self.dense_to_cells(self.core(x))               # (B, N, T)
+        x = self.activation(x.transpose(-2, -1))            # (B, T, N): N last for the head
+        return x.transpose(-2, -1).unsqueeze(2)             # (B, N, 1, T)
+
+
 class ConvNet2D(AudioEncodingModel):
     """
     Convolutional STRF model with three sequential 2D convs and a 2-layer
@@ -573,6 +690,25 @@ class Transformer(AudioEncodingModel):
         Pointwise nonlinearity at the readout. Default ``nn.Identity``.
     prefiltering : nn.Module, optional
         Optional spectrogram prefilter.
+    wav2spec : nn.Module, optional
+        Optional waveform front-end.
+    attention : {'sequence', 'windowed'}, default 'sequence'
+        ``'sequence'``: causal attention over the whole token sequence (above).
+        ``'windowed'``: at every output time step, the last
+        ``temporal_window_size`` frames are cut into non-overlapping
+        ``(freq_patch_size, time_patch_size)`` patches, a Transformer encoder
+        attends over those patches only (learned positional embedding, one
+        per patch), and their mean feeds the readout. Causal by construction,
+        cost O(L * n_patches^2); this is the Transformer of Rançon et al.
+        (2025) and of the deepSTRF benchmark.
+    temporal_window_size : int, optional
+        Window length in frames. Required for, and only accepted by, the
+        windowed mode (``context_window`` plays this role in sequence mode).
+    dim_feedforward : int, optional
+        Hidden width of the encoder's feed-forward blocks. Default: 4 x the
+        token dimension.
+    dropout : float, default 0.1
+        Dropout of the encoder layers.
 
     References
     ----------
@@ -592,6 +728,8 @@ class Transformer(AudioEncodingModel):
     (PyTorch's stock module hides Q and K).
     """
 
+    ATTN_CHUNK = 32768      # windowed mode: max windows per attention call
+
     def __init__(self, n_frequency_bands: int = 34,
                  freq_patch_size: int = None, time_patch_size: int = 1,
                  context_window: int = None,
@@ -600,11 +738,30 @@ class Transformer(AudioEncodingModel):
                  out_neurons: int = 1,
                  output_activation: nn.Module = None,
                  prefiltering: nn.Module = None,
-                 wav2spec: nn.Module = None):
+                 wav2spec: nn.Module = None,
+                 attention: str = "sequence",
+                 temporal_window_size: int = None,
+                 dim_feedforward: int = None,
+                 dropout: float = 0.1):
+        if attention not in ("sequence", "windowed"):
+            raise ValueError(f"attention must be 'sequence' or 'windowed', got {attention!r}")
+        if attention == "windowed":
+            if temporal_window_size is None:
+                raise ValueError("attention='windowed' needs temporal_window_size")
+            if context_window is not None:
+                raise ValueError("context_window is for attention='sequence'; the windowed "
+                                 "mode's context is temporal_window_size")
+        elif temporal_window_size is not None:
+            raise ValueError("temporal_window_size is for attention='windowed'; use "
+                             "context_window to bound the sequence mode's attention")
+        self.attention = attention
         # `temporal_window_size` on the base is used by STRF_gradmap to size
         # a null-stim probe; the receptive-field "window" in this model is
-        # context_window if set else a sensible default.
-        gradmap_T = context_window if context_window is not None else max(time_patch_size, 9)
+        # the window (windowed mode), else context_window if set, else a default.
+        if attention == "windowed":
+            gradmap_T = temporal_window_size
+        else:
+            gradmap_T = context_window if context_window is not None else max(time_patch_size, 9)
         super().__init__(
             n_frequency_bands=n_frequency_bands,
             temporal_window_size=gradmap_T,
@@ -626,6 +783,10 @@ class Transformer(AudioEncodingModel):
         self.embedding_dim = embedding_dim
         self.n_heads = n_heads
         self.n_layers = n_layers
+
+        if attention == "windowed":
+            self._build_windowed(n_heads, n_layers, dim_feedforward, dropout, output_activation)
+            return
 
         self.F_p = self.F // self.K_F
         self.token_dim = self.embedding_dim * self.F_p
@@ -655,7 +816,9 @@ class Transformer(AudioEncodingModel):
         self.tsfm = nn.TransformerEncoder(
             nn.TransformerEncoderLayer(
                 d_model=self.token_dim, nhead=self.n_heads,
-                dim_feedforward=4 * self.token_dim, dropout=0.1,
+                dim_feedforward=(dim_feedforward if dim_feedforward is not None
+                                 else 4 * self.token_dim),
+                dropout=dropout,
                 batch_first=True,
             ),
             num_layers=self.n_layers,
@@ -667,13 +830,59 @@ class Transformer(AudioEncodingModel):
             activation=output_activation if output_activation is not None else nn.Identity(),
         )
 
+    def _build_windowed(self, n_heads, n_layers, dim_feedforward, dropout, output_activation):
+        """Modules of the windowed mode: non-overlapping (K_F, K_T) patches of
+        the last T frames, a learned positional embedding per patch, mean pooling."""
+        E = self.embedding_dim
+        if E % n_heads != 0:
+            raise ValueError(f"embedding_dim={E} must be divisible by n_heads={n_heads}")
+        if self.T % self.K_T != 0:
+            # patches tile the window from its oldest frame: a remainder would drop the newest
+            raise ValueError(f"time_patch_size={self.K_T} must divide "
+                             f"temporal_window_size={self.T}")
+        self.window_pad = nn.ZeroPad2d((self.T - 1, 0, 0, 0))   # causal left pad
+        self.unfold = nn.Unfold(kernel_size=(self.F, self.T), stride=1)
+        self.patchify = nn.Conv2d(self.C_in, E, kernel_size=(self.K_F, self.K_T),
+                                  stride=(self.K_F, self.K_T))
+        self.n_patches = (self.F // self.K_F) * (self.T // self.K_T)
+        self.pos_embedding = nn.Parameter(torch.randn(1, self.n_patches, E) * 0.02)
+        self.tsfm = nn.TransformerEncoder(
+            nn.TransformerEncoderLayer(
+                d_model=E, nhead=n_heads,
+                dim_feedforward=dim_feedforward if dim_feedforward is not None else 4 * E,
+                dropout=dropout, batch_first=True,
+            ),
+            num_layers=n_layers,
+        )
+        self.readout = LinearReadout(
+            in_features=E, out_neurons=self.O,
+            activation=output_activation if output_activation is not None else nn.Identity(),
+        )
+
+    def _forward_windowed(self, y):
+        """y: prefiltered input (B, C_in, F, L) -> (B, N, 1, L)."""
+        B, _, _, L = y.shape
+        y = self.unfold(self.window_pad(y))                       # (B, C_in*F*T, L)
+        y = y.permute(0, 2, 1).reshape(B * L, self.C_in, self.F, self.T)
+        y = self.patchify(y)                                      # (B*L, E, F_p, T_p)
+        y = y.flatten(-2, -1).permute(0, 2, 1) + self.pos_embedding   # (B*L, n_patches, E)
+        # the B*L windows are independent sequences: attend in chunks (CUDA's efficient
+        # attention kernel refuses a batch above 65535)
+        y = torch.cat([self.tsfm(c) for c in y.split(self.ATTN_CHUNK, dim=0)], dim=0)
+        y = y.mean(dim=1)                                         # mean over the window's tokens
+        y = y.reshape(B, L, self.embedding_dim).transpose(1, 2)   # (B, E, L)
+        return self.readout(y)
+
     def forward(self, x):
         """
         Causal-attention forward.
 
         Overrides the base template because the attention mask must be
-        rebuilt at the actual sequence length L of each input.
+        rebuilt at the actual sequence length L of each input (sequence
+        mode), or the input cut into windows (windowed mode).
         """
+        if self.attention == "windowed":
+            return self._forward_windowed(self.prefiltering(self.wav2spec(x)))
         x = self.wav2spec(x)                    # (B,1,T_audio)->(B,1,F,L) in wav
         # x: (B, 1, F, L)                       #   mode; nn.Identity in spec mode
         B, _, _, L = x.shape

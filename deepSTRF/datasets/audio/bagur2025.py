@@ -85,6 +85,7 @@ class Bagur2025Dataset(AudioNeuralDataset):
                  fmax: float = 64000.0,
                  bins_per_octave: int = 6,
                  window_ms: Optional[float] = None,
+                 fine_dt_ms: Optional[float] = None,
                  smooth: bool = False,
                  cache_dir: Optional[str] = None,
                  prepare: bool = True,
@@ -108,7 +109,10 @@ class Bagur2025Dataset(AudioNeuralDataset):
             Hand out the raw ``(1, T_audio)`` trial waveform at 192 kHz (int16 /
             32768, absolute level kept) instead of a spectrogram.
         audio_fs : int, default 192000
-            Waveform sample rate. Only the native rate is supported.
+            Waveform sample rate. Another rate resamples the trial waveforms
+            (``return_waveform=True`` only; torchaudio's resampler); each bin
+            must remain a whole number of samples (e.g. 128000 Hz for ephys,
+            whose Nyquist frequency is the spectrogram's 64 kHz top).
         spec_backend : {"logspec", "cochlear_model"}, default "logspec"
             ``"logspec"``: log-spaced Hamming spectrogram in dB with a fixed
             absolute floor (16-bit quantisation noise), so level differences
@@ -119,6 +123,14 @@ class Bagur2025Dataset(AudioNeuralDataset):
             Spectrogram bands (logspec only): 2-64 kHz at 6 / octave = 31.
         window_ms : float, optional
             Spectrogram analysis window; default ``2 * dt``.
+        fine_dt_ms : float, optional
+            2p only: give the model a spectrogram binned at ``fine_dt_ms`` (e.g. 5,
+            as the spike data) instead of at the imaging frames. The responses
+            stay at the frames; ``frame_pool_weights`` is the
+            ``(T_frames, T_fine)`` matrix that averages a fine prediction onto
+            the frames (:func:`deepSTRF.utils.frame_pool`). Each frame averages
+            the fine bins overlapping it, so a pooled causal prediction looks
+            ahead by less than one fine bin at a frame's end.
         smooth : bool, default False
             Ephys: smooth each response with a 21 ms Hanning window. Not
             allowed for 2p, which the authors already smoothed.
@@ -130,7 +142,10 @@ class Bagur2025Dataset(AudioNeuralDataset):
             Fetch the files the call needs from Zenodo, md5-checked.
         """
         asked = (areas,) if isinstance(areas, str) else tuple(areas)
-        self._check_args(asked, method, dt_ms, return_waveform, audio_fs, spec_backend, smooth)
+        self._check_args(asked, method, dt_ms, return_waveform, audio_fs, spec_backend, smooth,
+                         fine_dt_ms)
+        self._target_fs = int(audio_fs)
+        self.fine_dt = None if fine_dt_ms is None else float(fine_dt_ms)
         areas = tuple(dict.fromkeys(asked))
         root = Path(path).expanduser() if path is not None else default_cache_dir("Bagur2025")
         cache = Path(cache_dir).expanduser() if cache_dir else root / "_cache"
@@ -191,7 +206,8 @@ class Bagur2025Dataset(AudioNeuralDataset):
 
     # ------------------------------------------------------------------ checks
     @staticmethod
-    def _check_args(areas, method, dt_ms, return_waveform, audio_fs, spec_backend, smooth):
+    def _check_args(areas, method, dt_ms, return_waveform, audio_fs, spec_backend, smooth,
+                    fine_dt_ms=None):
         if method not in bs.METHODS:
             raise ValueError(f"method must be one of {bs.METHODS} (got {method!r}).")
         bad = [a for a in areas if a not in bs.AREAS]
@@ -208,8 +224,18 @@ class Bagur2025Dataset(AudioNeuralDataset):
         elif dt_ms is not None and float(dt_ms) not in EPHYS_DT_CHOICES:
             raise ValueError(f"ephys dt_ms must be one of {EPHYS_DT_CHOICES} ms so that the onset "
                              f"and the 1.5 s window fall on bin edges (got {dt_ms}).")
-        if audio_fs != bs.NATIVE_FS:
-            raise ValueError(f"audio_fs must be the native {bs.NATIVE_FS} (got {audio_fs}).")
+        if audio_fs != bs.NATIVE_FS and not return_waveform:
+            raise ValueError(f"audio_fs={audio_fs}: resampling applies to the waveform input "
+                             f"(return_waveform=True); spectrograms use the native "
+                             f"{bs.NATIVE_FS} Hz.")
+        if fine_dt_ms is not None:
+            if method != "2p":
+                raise ValueError("fine_dt_ms is for 2p (imaging frames); ephys sets dt_ms.")
+            if return_waveform or spec_backend != "logspec":
+                raise ValueError("fine_dt_ms gives a fine logspec input; it excludes "
+                                 "return_waveform and spec_backend='cochlear_model'.")
+            if float(fine_dt_ms) <= 0:
+                raise ValueError(f"fine_dt_ms must be positive (got {fine_dt_ms}).")
         if spec_backend not in SPEC_BACKENDS:
             raise ValueError(f"spec_backend must be one of {SPEC_BACKENDS} (got {spec_backend!r}).")
         if return_waveform and spec_backend == "cochlear_model":
@@ -280,10 +306,20 @@ class Bagur2025Dataset(AudioNeuralDataset):
             for m in self.stim_meta:
                 buf = _ta.trial_waveform(bs.load_wav_int16(wdir, m["name"]), T, hop, onset) / 32768.0
                 self.stims.append(torch.from_numpy(buf.astype(np.float32))[None])
+            if self._target_fs != bs.NATIVE_FS:
+                self.stims = _ta.resample_trial_waveforms(
+                    self.stims, bs.NATIVE_FS, self._target_fs,
+                    _ta.whole_hop(self.dt, self._target_fs))
+                self.audio_fs = self._target_fs
             return
+        n_bins, spec_dt = T, self.dt
+        if self.fine_dt is not None:
+            n_bins, spec_dt = _ta.fine_n_bins(T, self.dt, self.fine_dt), self.fine_dt
+            self.frame_pool_weights = torch.from_numpy(
+                _ta.overlap_weights(n_bins, spec_dt, self.dt, T)).float()
         for m in self.stim_meta:
-            spec = bs.logspec_trial(bs.load_wav_int16(wdir, m["name"]), T, self.dt, fmin, fmax,
-                                    bpo, window_ms, onset_samples=onset)
+            spec = bs.logspec_trial(bs.load_wav_int16(wdir, m["name"]), n_bins, spec_dt, fmin,
+                                    fmax, bpo, window_ms, onset_samples=onset)
             self.stims.append(torch.from_numpy(spec)[None])
         self.F = int(self.stims[0].shape[1])
 

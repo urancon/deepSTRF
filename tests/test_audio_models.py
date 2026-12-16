@@ -18,8 +18,9 @@ import torch
 
 from deepSTRF.models.audio import (
     Linear, LinearNonlinear, NetworkReceptiveField, DNet,
-    ConvNet2D, Transformer, StateNet,
+    ConvNet2D, Transformer, StateNet, WingertCNN,
 )
+from deepSTRF.models.activations import ParametricDoubleExponential
 from deepSTRF.models.prefiltering import make_prefiltering
 
 
@@ -72,9 +73,21 @@ def _make_transformer(prefilter=None):
                        out_neurons=N, prefiltering=prefilter)
 
 
+def _make_transformer_windowed(prefilter=None):
+    return Transformer(n_frequency_bands=F, attention="windowed",
+                       temporal_window_size=T_window, embedding_dim=16,
+                       n_heads=2, n_layers=1, out_neurons=N, prefiltering=prefilter)
+
+
 def _make_statenet(prefilter=None):
     return StateNet(n_frequency_bands=F, kernel_size=7, hidden_channels=4,
                     rnn_type='GRU', out_neurons=N, prefiltering=prefilter)
+
+
+def _make_wingertcnn(prefilter=None):
+    return WingertCNN(n_frequency_bands=F, block1_channels=6, block2_channels=7,
+                      block1_taps=5, block2_taps=4, dense_hidden=8,
+                      out_neurons=N, prefiltering=prefilter)
 
 
 # All factories, parametrized for the standard tests below.
@@ -85,7 +98,9 @@ ALL_FACTORIES = [
     pytest.param(_make_dnet,             id='DNet'),
     pytest.param(_make_convnet2d,        id='ConvNet2D'),
     pytest.param(_make_transformer,      id='Transformer'),
+    pytest.param(_make_transformer_windowed, id='TransformerWindowed'),
     pytest.param(_make_statenet,         id='StateNet'),
+    pytest.param(_make_wingertcnn,       id='WingertCNN'),
 ]
 
 
@@ -276,9 +291,16 @@ def test_single_neuron(factory):
     elif factory is _make_transformer:
         m = Transformer(n_frequency_bands=F,
                         embedding_dim=32, n_heads=2, n_layers=1, out_neurons=1)
+    elif factory is _make_transformer_windowed:
+        m = Transformer(n_frequency_bands=F, attention="windowed",
+                        temporal_window_size=T_window, embedding_dim=16,
+                        n_heads=2, n_layers=1, out_neurons=1)
     elif factory is _make_statenet:
         m = StateNet(n_frequency_bands=F, kernel_size=7, hidden_channels=4,
                      rnn_type='GRU', out_neurons=1)
+    elif factory is _make_wingertcnn:
+        m = WingertCNN(n_frequency_bands=F, block1_channels=6, block2_channels=7,
+                       block1_taps=5, block2_taps=4, dense_hidden=8, out_neurons=1)
     else:
         pytest.skip(f"no single-neuron path for {factory}")
     x = torch.randn(B, 1, F, T_in)
@@ -474,3 +496,114 @@ def test_strf_gradmap_on_cuda():
     g = m.STRF_gradmap()
     assert g.is_cuda
     assert g.shape == (N, 1, F, m.T)
+
+
+# ---------------------------------------------------------------------------
+# WingertCNN (Pennington & David 2023 / Wingert et al. 2026 CNN)
+# ---------------------------------------------------------------------------
+
+def test_wingertcnn_shape():
+    _seed()
+    m = WingertCNN(n_frequency_bands=32, out_neurons=N).eval()
+    y = m(torch.randn(2, 1, 32, 50))
+    assert y.shape == (2, N, 1, 50)
+
+
+def test_wingertcnn_state_dict_keys():
+    """Key names are part of the checkpoint format (benchmark weights load into them)."""
+    m = WingertCNN(n_frequency_bands=32, out_neurons=N,
+                   output_activation=ParametricDoubleExponential(N))
+    keys = {k for k in m.state_dict() if not k.startswith("activation.")}
+    assert keys == {
+        "core.0.weight", "core.0.bias", "core.1.conv.weight",
+        "core.3.weight", "core.3.bias", "core.4.conv.weight",
+        "core.6.weight", "core.6.bias",
+        "dense_to_cells.weight", "dense_to_cells.bias",
+    }
+    assert any(k.startswith("activation.") for k in m.state_dict())
+
+
+# ---------------------------------------------------------------------------
+# Transformer, windowed attention mode (deepSTRF benchmark Transformer)
+# ---------------------------------------------------------------------------
+
+def test_transformer_windowed_shape():
+    _seed()
+    m = _make_transformer_windowed().eval()
+    assert m(torch.randn(B, 1, F, T_in)).shape == (B, N, 1, T_in)
+
+
+def test_transformer_windowed_window_bounds_dependency():
+    """Output at t depends on frames t-T+1..t only (finite causal window)."""
+    _seed()
+    m = _make_transformer_windowed().eval()
+    x = torch.randn(1, 1, F, T_in)
+    x2 = x.clone()
+    t = 30
+    x2[..., t - T_window] += 5.0             # just outside the window of output t
+    with torch.no_grad():
+        y, y2 = m(x), m(x2)
+    assert torch.equal(y[..., t], y2[..., t])
+    assert not torch.equal(y[..., t - 1], y2[..., t - 1])
+
+
+def test_transformer_windowed_chunking():
+    _seed()
+    m = _make_transformer_windowed().eval()
+    x = torch.randn(B, 1, F, T_in)
+    with torch.no_grad():
+        y_full = m(x)
+        m.ATTN_CHUNK = 7
+        y_chunk = m(x)
+    assert torch.allclose(y_full, y_chunk, atol=1e-6)
+
+
+def test_transformer_mode_args():
+    with pytest.raises(ValueError):
+        Transformer(n_frequency_bands=F, attention="windowed")              # no window
+    with pytest.raises(ValueError):
+        Transformer(n_frequency_bands=F, attention="windowed",
+                    temporal_window_size=9, context_window=5)
+    with pytest.raises(ValueError):
+        Transformer(n_frequency_bands=F, temporal_window_size=9)            # sequence mode
+    with pytest.raises(ValueError):
+        Transformer(n_frequency_bands=F, attention="global")
+
+
+def test_transformer_windowed_state_dict_keys():
+    m = Transformer(n_frequency_bands=F, attention="windowed", temporal_window_size=T_window,
+                    embedding_dim=16, n_heads=2, n_layers=1, out_neurons=N)
+    keys = set(m.state_dict())
+    assert {"patchify.weight", "patchify.bias", "pos_embedding",
+            "readout.fc.weight", "readout.fc.bias"} <= keys
+    assert m.pos_embedding.shape == (1, T_window, 16)        # token (F, 1): one per frame
+    assert not any(k.startswith("pos_encoding") for k in keys)
+
+
+def test_transformer_sequence_unchanged():
+    m = Transformer(n_frequency_bands=34, embedding_dim=32, n_heads=2, n_layers=1, out_neurons=5)
+    assert sorted(m.state_dict()) == [
+        'patchify.bias', 'patchify.weight', 'pos_encoding.div_term', 'readout.fc.bias',
+        'readout.fc.weight', 'tsfm.layers.0.linear1.bias', 'tsfm.layers.0.linear1.weight',
+        'tsfm.layers.0.linear2.bias', 'tsfm.layers.0.linear2.weight', 'tsfm.layers.0.norm1.bias',
+        'tsfm.layers.0.norm1.weight', 'tsfm.layers.0.norm2.bias', 'tsfm.layers.0.norm2.weight',
+        'tsfm.layers.0.self_attn.in_proj_bias', 'tsfm.layers.0.self_attn.in_proj_weight',
+        'tsfm.layers.0.self_attn.out_proj.bias', 'tsfm.layers.0.self_attn.out_proj.weight']
+
+
+def test_transformer_windowed_time_patch_must_divide_window():
+    """Otherwise the patch conv drops the newest frames of every window (silent lag)."""
+    with pytest.raises(ValueError, match="time_patch_size"):
+        Transformer(n_frequency_bands=F, attention="windowed", temporal_window_size=9,
+                    time_patch_size=4, embedding_dim=16, n_heads=2)
+
+
+def test_wingertcnn_readout_covers_activation():
+    """Fitter(track_per_cell_best=True) restores readout tensors per neuron: the per-neuron
+    output activation must be part of the readout, or each cell gets a mismatched pair."""
+    m = WingertCNN(n_frequency_bands=32, out_neurons=N,
+                   output_activation=ParametricDoubleExponential(N))
+    ro = {id(p) for p in m.readout.parameters()}
+    assert {id(p) for p in m.activation.parameters()} <= ro
+    assert {id(p) for p in m.dense_to_cells.parameters()} <= ro
+    assert not any(k.startswith("readout.") for k in m.state_dict())
