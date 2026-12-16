@@ -251,3 +251,18 @@ def test_load_legacy_config(tmp_path, statenet_pop):
     (tmp_path / CONFIG_FILE).write_text(json.dumps(cfg))
     m2, _ = load_pretrained_from_dir(StateNet, tmp_path)
     assert m2.O == 8
+
+
+def test_roundtrip_model_with_aliased_modules(tmp_path):
+    """ICNet registers its decoder twice (decoder / readout): the shared tensors are saved once
+    and restored under both names."""
+    from deepSTRF.models.audio import ICNet
+    torch.manual_seed(0)
+    m = ICNet(audio_fs=16000, out_neurons=3, dt_ms=5.0).eval()
+    save_pretrained_to_dir(m, tmp_path)
+    m2, _ = load_pretrained_from_dir(ICNet, tmp_path)
+    m2.eval()
+    assert m2.readout is m2.decoder
+    x = torch.randn(1, 1, 8000)
+    with torch.no_grad():
+        assert torch.equal(m(x), m2(x))

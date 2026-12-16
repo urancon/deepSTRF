@@ -123,7 +123,17 @@ def save_pretrained_to_dir(
     # model.safetensors: state_dict only. We CPU-detach so the file is
     # device-independent; load_pretrained_from_dir maps to the requested
     # device on load.
-    state_dict = {k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}
+    # A module registered under two names (e.g. ICNet's decoder, also exposed as readout)
+    # shares its tensors; safetensors refuses duplicates, so keep the first name only.
+    # load_pretrained_from_dir restores the aliases from the model's own structure.
+    state_dict, seen = {}, set()
+    for k, v in model.state_dict().items():
+        key = (v.data_ptr(), v.dtype, tuple(v.shape)) if v.numel() else None
+        if key is not None and key in seen:
+            continue
+        if key is not None:
+            seen.add(key)
+        state_dict[k] = v.detach().cpu().contiguous()
     safetensors_save(state_dict, str(save_dir / WEIGHTS_FILE))
 
     if metadata is not None:
@@ -203,6 +213,7 @@ def load_pretrained_from_dir(
 
     model = model_class(**config)
     state_dict = safetensors_load(str(weights_path), device=str(map_location))
+    state_dict = _restore_aliases(model, state_dict)
     model.load_state_dict(state_dict, strict=strict)
 
     metadata = None
@@ -211,6 +222,25 @@ def load_pretrained_from_dir(
         metadata = json.loads(metadata_path.read_text())
 
     return model, metadata
+
+
+def _restore_aliases(model: nn.Module, state_dict: dict) -> dict:
+    """Fill keys that save_pretrained_to_dir dropped as aliases: a key of the model
+    missing from ``state_dict`` whose tensor shares memory with a saved key gets that
+    key's value."""
+    own = model.state_dict()
+    by_ptr = {}
+    for k, v in own.items():
+        if v.numel():
+            by_ptr.setdefault((v.data_ptr(), v.dtype, tuple(v.shape)), []).append(k)
+    out = dict(state_dict)
+    for names in by_ptr.values():
+        src = next((n for n in names if n in state_dict), None)
+        if src is None:
+            continue
+        for n in names:
+            out.setdefault(n, state_dict[src])
+    return out
 
 
 # ---------------------------------------------------------------------------
