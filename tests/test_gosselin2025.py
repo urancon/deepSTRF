@@ -299,7 +299,9 @@ def test_download_skips_cached_and_refetches_corrupt(release, tmp_path, monkeypa
     (dict(areas=("XX",)), "unknown area"),
     (dict(areas="CN", dt_ms=3), "dt_ms"),
     (dict(areas=("AC",), dt_ms=5.0), "43.5"),
-    (dict(areas="IC", audio_fs=48000, return_waveform=True), "audio_fs"),
+    (dict(areas="IC", audio_fs=48000), "audio_fs"),          # resampling: waveform input only
+    (dict(areas="IC", fine_dt_ms=5.0), "fine_dt_ms"),          # fine input: AC only
+    (dict(areas=("AC",), fine_dt_ms=5.0, return_waveform=True), "fine_dt_ms"),
     (dict(areas="IC", spec_backend="mel"), "spec_backend"),
     (dict(areas=("AC",), smooth=True), "already smoothed"),
 ])
@@ -417,3 +419,35 @@ def test_smooth_is_opt_in_for_spikes(release, tmp_path):
     r, q = raw.responses[0][0], sm.responses[0][0]
     assert q.shape == r.shape and not torch.equal(q, r)
     assert q[0].max() < r[0].max()                         # the single spike is spread out
+
+
+# ------------------------------------------------- 0.1.2: fine input (AC), resampling
+def test_ac_fine_input(release, tmp_path):
+    import math
+    from deepSTRF.datasets.audio import _trial_audio as ta
+    root, _ = release
+    ds = Gosselin2025Dataset(str(root), areas=("AC",), fine_dt_ms=5.0, cache_dir=str(tmp_path))
+    T_fr = gs.AC_BINS
+    n_fine = math.ceil(T_fr * gs.AC_DT_MS / 5.0 - 1e-9)
+    assert ds.dt == gs.AC_DT_MS and ds.fine_dt == 5.0
+    assert ds.stims[0].shape[-1] == n_fine
+    ref = ta.logspec_trial(gs.load_wav_int16(gp.wav_dir(root), ds.stim_meta[0]["name"]), n_fine,
+                           5.0, 2000.0, 64000.0, 6, gs.ONSET_SAMPLES)
+    assert np.array_equal(ds.stims[0][0].numpy(), ref)
+    W = ds.frame_pool_weights
+    assert W.shape == (T_fr, n_fine) and W.dtype == torch.float32
+    assert torch.allclose(W.sum(1), torch.ones(T_fr))
+    for k in range(T_fr):                    # causal: frame k averages no bin after its end
+        late = torch.arange(n_fine) * 5.0 >= (k + 1) * gs.AC_DT_MS
+        assert (W[k, late] == 0).all()
+
+
+def test_waveform_resampled(release, tmp_path):
+    import torchaudio
+    root, _ = release
+    nat = Gosselin2025Dataset(str(root), areas="IC", dt_ms=5, return_waveform=True,
+                              cache_dir=str(tmp_path))
+    res = Gosselin2025Dataset(str(root), areas="IC", dt_ms=5, return_waveform=True,
+                              audio_fs=128000, cache_dir=str(tmp_path))
+    assert res.audio_fs == 128000
+    assert torch.equal(res.stims[0], torchaudio.functional.resample(nat.stims[0], 192000, 128000))

@@ -116,7 +116,24 @@ every sound, so level differences are kept. A 2 ms window has a bandwidth of
 192 kHz (960 samples per 5 ms bin, 8352 per 43.5 ms bin), as int16 / 32768
 with no per-sound normalisation. The 50-dB sounds therefore sit around −50 dBFS:
 check that your `wav2spec` front end's log floor is well below that, or scale
-the input.
+the input. Another `audio_fs` resamples the trial waveforms (torchaudio), as long as a
+bin stays a whole number of samples: e.g. `audio_fs=128000`, whose Nyquist
+frequency is the spectrogram's 64 kHz top (640 samples per 5 ms bin).
+
+**Fine input for the imaging data.** `fine_dt_ms` (AC only) gives the
+model a log spectrogram binned at `fine_dt_ms` instead of at the 43.5 ms
+imaging frames, while the responses stay at the frames:
+
+```python
+ds = Gosselin2025Dataset(areas="AC", fine_dt_ms=5)
+ds.frame_pool_weights            # (T_frames, T_fine), rows sum to 1
+from deepSTRF.utils import frame_pool
+y_frames = frame_pool(model(stim), ds.frame_pool_weights)   # fine prediction -> frames
+```
+
+Each frame averages only the fine bins inside it, so a causal model stays
+causal. This is how the deepSTRF benchmark models of the imaging data were
+trained (at 5 ms, as the spike data).
 
 **Auditory-nerve model.** `spec_backend="cochlear_model"` replaces the
 spectrogram with the firing rates of the release's biophysical auditory-nerve

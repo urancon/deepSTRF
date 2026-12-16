@@ -110,7 +110,25 @@ defaults to `2 * dt`), in dB relative to one int16 step, floored at the level of
 differences are kept.
 
 **Waveform.** `return_waveform=True` gives the `(1, T_audio)` trial waveform at
-192 kHz (960 samples per 5 ms bin, 6086 per imaging frame), as int16 / 32768.
+192 kHz (960 samples per 5 ms bin, 6086 per imaging frame), as int16 / 32768. Another `audio_fs` resamples the trial waveforms (torchaudio), as long as a
+bin stays a whole number of samples: e.g. `audio_fs=128000` for ephys (640
+samples per 5 ms bin); the imaging frame is not a whole number of samples at
+128 kHz.
+
+**Fine input for the imaging data.** `fine_dt_ms` (2p only) gives the
+model a log spectrogram binned at `fine_dt_ms` instead of at the ~31.7 ms
+imaging frames, while the responses stay at the frames:
+
+```python
+ds = Bagur2025Dataset(areas=("AC", "TH", "IC"), method="2p", fine_dt_ms=5)
+ds.frame_pool_weights            # (T_frames, T_fine), rows sum to 1
+from deepSTRF.utils import frame_pool
+y_frames = frame_pool(model(stim), ds.frame_pool_weights)   # fine prediction -> frames
+```
+
+Each frame averages only the fine bins inside it, so a causal model stays
+causal. This is how the deepSTRF benchmark models of the imaging data were
+trained (at 5 ms, as the spike data).
 
 **Cochlear model.** `spec_backend="cochlear_model"` replaces the spectrogram
 with the release's cochlear model (an adaptation of the Meddis model to the

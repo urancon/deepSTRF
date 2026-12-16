@@ -185,3 +185,35 @@ def fetch_checked(record: int, name: str, root: Path, md5: str,
     if not md5_intact(root, name, md5, hasher):
         dest.unlink()
         raise IOError(f"{name}: md5 mismatch after download; deleted, retry the download")
+
+
+# ------------------------------------------------- fine input / resampling (0.1.2)
+def fine_n_bins(n_frames: int, frame_ms: float, fine_ms: float) -> int:
+    """Number of ``fine_ms`` bins covering ``n_frames`` frames of ``frame_ms``."""
+    return int(np.ceil(n_frames * frame_ms / fine_ms - 1e-9))
+
+
+def whole_hop(dt_ms: float, fs: int) -> int:
+    """Samples per ``dt_ms`` bin at ``fs``; ValueError unless a whole number."""
+    hop = dt_ms * fs / 1000.0
+    if abs(hop - round(hop)) > 1e-6:
+        raise ValueError(f"audio_fs={fs}: a {dt_ms} ms bin is {hop:g} samples, not a whole "
+                         f"number; choose an audio_fs that keeps the bin a whole number of "
+                         f"samples.")
+    return int(round(hop))
+
+
+def resample_trial_waveforms(stims: list, from_fs: int, to_fs: int, hop: int) -> list:
+    """Resample (1, n) trial waveforms from ``from_fs`` to ``to_fs`` (torchaudio's
+    windowed-sinc resampler); each result must hold a whole number of ``hop``
+    samples, so the input grid stays locked to the response bins."""
+    import torchaudio
+    out = []
+    for w in stims:
+        r = torchaudio.functional.resample(w, from_fs, to_fs)
+        if r.shape[-1] % hop:
+            raise ValueError(f"audio_fs={to_fs}: a trial of {r.shape[-1]} samples is not a whole "
+                             f"number of {hop}-sample bins; choose an audio_fs that keeps the "
+                             f"bin a whole number of samples.")
+        out.append(r)
+    return out
