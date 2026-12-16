@@ -86,6 +86,15 @@ extraction stage.
 Torch class: [`ConvNet2D`](https://deepstrf.readthedocs.io/en/latest/_source/deepSTRF.models.audio.html#deepSTRF.models.audio.audio_zoo.ConvNet2D);  Original paper: [Pennington & David (2023)](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011110)
 
 
+### Separable 1D-CNN (WingertCNN)
+
+*Two rank-1 separable spectro-temporal blocks (a spectral 1x1 mixing followed by a causal
+per-channel temporal filter and a ReLU), a shared dense bottleneck, and a per-neuron readout.
+deepSTRF fits it to a whole population at once rather than to one recording site.*
+
+Torch class: [`WingertCNN`](https://deepstrf.readthedocs.io/en/latest/_source/deepSTRF.models.audio.html#deepSTRF.models.audio.audio_zoo.WingertCNN);  Original papers: [Pennington & David (2023)](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011110), [Wingert et al. (2026)](https://doi.org/10.1038/s41593-026-02216-0)
+
+
 ### Recurrent / state-space network (StateNet)
 
 *A per-timestep spectral encoder feeding a recurrent backbone (GRU / LSTM / Mamba

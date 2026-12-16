@@ -411,6 +411,122 @@ class DNet(AudioEncodingModel):
         return full[hidden_idx, 0]
 
 
+class _CausalDepthwiseFIR(nn.Module):
+    """Depthwise ``Conv1d`` (one FIR filter per channel) with causal left padding."""
+
+    def __init__(self, n_channels: int, kernel_size: int):
+        super().__init__()
+        self.pad = nn.ConstantPad1d((kernel_size - 1, 0), 0.0)
+        self.conv = nn.Conv1d(n_channels, n_channels, kernel_size,
+                              groups=n_channels, bias=False)
+
+    def forward(self, x):
+        return self.conv(self.pad(x))
+
+
+class WingertCNN(AudioEncodingModel):
+    """
+    Population CNN of Pennington & David (2023) and Wingert et al. (2026): two
+    rank-1 separable spectro-temporal blocks, a dense bottleneck, and a
+    per-neuron readout.
+
+    Architecture::
+
+        input              (B, 1, F, T)
+          ↓ prefilter      (B, C_in, F, T)
+          ↓ 1x1 conv over C_in*F bands -> block1_channels   (spectral mixing)
+          ↓ causal depthwise FIR (block1_taps) + ReLU        (temporal filter)
+          ↓ 1x1 conv -> block2_channels
+          ↓ causal depthwise FIR (block2_taps) + ReLU
+          ↓ 1x1 conv -> dense_hidden + ReLU                  (shared bottleneck)
+          ↓ 1x1 conv -> N                                    (per-neuron readout)
+          ↓ output_activation
+        output             (B, N, 1, T)
+
+    Every temporal filter is left-padded, so the model is strictly causal; its
+    receptive field is ``block1_taps + block2_taps - 1`` frames.
+
+    Parameters
+    ----------
+    n_frequency_bands : int, default 32
+        Number of input frequency bands ``F``.
+    block1_channels, block2_channels : int, default 90, 100
+        Channels of the two separable blocks.
+    block1_taps, block2_taps : int, default 15, 10
+        Lengths (frames) of the two causal FIR filters.
+    dense_hidden : int, default 100
+        Width of the shared dense bottleneck.
+    out_neurons : int, default 1
+        Number of output neurons ``N``.
+    output_activation : nn.Module, optional
+        Pointwise output nonlinearity applied per neuron (e.g.
+        :class:`~deepSTRF.models.activations.ParametricDoubleExponential`,
+        the head of the original model). Default ``nn.Identity``.
+    prefiltering : nn.Module, optional
+        Optional spectrogram prefilter.
+    wav2spec : nn.Module, optional
+        Optional waveform front-end.
+
+    References
+    ----------
+    Pennington & David (2023). "A convolutional neural network provides
+    a generalizable model of natural sound coding by neural populations
+    in auditory cortex." PLOS Comp. Biol. 19(5): e1011110.
+    https://doi.org/10.1371/journal.pcbi.1011110
+
+    Wingert, Parida, Norman-Haignere & David (2026). "Convolutional neural
+    network models describe the encoding subspace of local circuits in
+    auditory cortex." Nature Neuroscience.
+    https://doi.org/10.1038/s41593-026-02216-0
+
+    Notes
+    -----
+    The default widths are the original model's. deepSTRF fits one model to a
+    whole population, so the readout spans every neuron of a dataset rather
+    than one recording site.
+    """
+
+    def __init__(self, n_frequency_bands: int = 32,
+                 block1_channels: int = 90, block2_channels: int = 100,
+                 block1_taps: int = 15, block2_taps: int = 10,
+                 dense_hidden: int = 100,
+                 out_neurons: int = 1,
+                 output_activation: nn.Module = None,
+                 prefiltering: nn.Module = None,
+                 wav2spec: nn.Module = None):
+        super().__init__(
+            n_frequency_bands=n_frequency_bands,
+            temporal_window_size=block1_taps + block2_taps,
+            out_neurons=out_neurons,
+            prefiltering=prefiltering,
+            wav2spec=wav2spec,
+        )
+        self.core = nn.Sequential(
+            nn.Conv1d(self.C_in * self.F, block1_channels, 1, bias=True),
+            _CausalDepthwiseFIR(block1_channels, block1_taps), nn.ReLU(),
+            nn.Conv1d(block1_channels, block2_channels, 1, bias=True),
+            _CausalDepthwiseFIR(block2_channels, block2_taps), nn.ReLU(),
+            nn.Conv1d(block2_channels, dense_hidden, 1, bias=True), nn.ReLU(),
+        )
+        self.dense_to_cells = nn.Conv1d(dense_hidden, self.O, 1, bias=True)
+        self.activation = output_activation if output_activation is not None else nn.Identity()
+
+    @property
+    def readout(self):
+        # base-class compat (validate() looks here); a property, not a second
+        # registration, so the weights appear once in the state_dict
+        return self.dense_to_cells
+
+    def forward(self, x):
+        x = self.wav2spec(x)
+        x = self.prefiltering(x)                            # (B, C_in, F, T)
+        B = x.shape[0]
+        x = x.reshape(B, self.C_in * self.F, x.shape[-1])   # (B, C_in*F, T)
+        x = self.dense_to_cells(self.core(x))               # (B, N, T)
+        x = self.activation(x.transpose(-2, -1))            # (B, T, N): N last for the head
+        return x.transpose(-2, -1).unsqueeze(2)             # (B, N, 1, T)
+
+
 class ConvNet2D(AudioEncodingModel):
     """
     Convolutional STRF model with three sequential 2D convs and a 2-layer

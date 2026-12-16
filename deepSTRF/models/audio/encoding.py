@@ -11,7 +11,7 @@ path works::
 Datasets serve both directions and stay in :mod:`deepSTRF.datasets.audio`.
 """
 from .audio_model import AudioEncodingModel
-from .audio_zoo import Linear, LinearNonlinear, NetworkReceptiveField, DNet, ConvNet2D, Transformer, StateNet
+from .audio_zoo import Linear, LinearNonlinear, NetworkReceptiveField, DNet, ConvNet2D, Transformer, StateNet, WingertCNN
 from .icnet import ICNet
 
 __all__ = ['AudioEncodingModel',
@@ -20,6 +20,7 @@ __all__ = ['AudioEncodingModel',
            'NetworkReceptiveField',
            'DNet',
            'ConvNet2D',
+           'WingertCNN',
            'Transformer',
            'StateNet',
            'ICNet']

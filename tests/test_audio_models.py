@@ -18,8 +18,9 @@ import torch
 
 from deepSTRF.models.audio import (
     Linear, LinearNonlinear, NetworkReceptiveField, DNet,
-    ConvNet2D, Transformer, StateNet,
+    ConvNet2D, Transformer, StateNet, WingertCNN,
 )
+from deepSTRF.models.activations import ParametricDoubleExponential
 from deepSTRF.models.prefiltering import make_prefiltering
 
 
@@ -77,6 +78,12 @@ def _make_statenet(prefilter=None):
                     rnn_type='GRU', out_neurons=N, prefiltering=prefilter)
 
 
+def _make_wingertcnn(prefilter=None):
+    return WingertCNN(n_frequency_bands=F, block1_channels=6, block2_channels=7,
+                      block1_taps=5, block2_taps=4, dense_hidden=8,
+                      out_neurons=N, prefiltering=prefilter)
+
+
 # All factories, parametrized for the standard tests below.
 ALL_FACTORIES = [
     pytest.param(_make_linear,           id='Linear'),
@@ -86,6 +93,7 @@ ALL_FACTORIES = [
     pytest.param(_make_convnet2d,        id='ConvNet2D'),
     pytest.param(_make_transformer,      id='Transformer'),
     pytest.param(_make_statenet,         id='StateNet'),
+    pytest.param(_make_wingertcnn,       id='WingertCNN'),
 ]
 
 
@@ -279,6 +287,9 @@ def test_single_neuron(factory):
     elif factory is _make_statenet:
         m = StateNet(n_frequency_bands=F, kernel_size=7, hidden_channels=4,
                      rnn_type='GRU', out_neurons=1)
+    elif factory is _make_wingertcnn:
+        m = WingertCNN(n_frequency_bands=F, block1_channels=6, block2_channels=7,
+                       block1_taps=5, block2_taps=4, dense_hidden=8, out_neurons=1)
     else:
         pytest.skip(f"no single-neuron path for {factory}")
     x = torch.randn(B, 1, F, T_in)
@@ -474,3 +485,28 @@ def test_strf_gradmap_on_cuda():
     g = m.STRF_gradmap()
     assert g.is_cuda
     assert g.shape == (N, 1, F, m.T)
+
+
+# ---------------------------------------------------------------------------
+# WingertCNN (Pennington & David 2023 / Wingert et al. 2026 CNN)
+# ---------------------------------------------------------------------------
+
+def test_wingertcnn_shape():
+    _seed()
+    m = WingertCNN(n_frequency_bands=32, out_neurons=N).eval()
+    y = m(torch.randn(2, 1, 32, 50))
+    assert y.shape == (2, N, 1, 50)
+
+
+def test_wingertcnn_state_dict_keys():
+    """Key names are part of the checkpoint format (benchmark weights load into them)."""
+    m = WingertCNN(n_frequency_bands=32, out_neurons=N,
+                   output_activation=ParametricDoubleExponential(N))
+    keys = {k for k in m.state_dict() if not k.startswith("activation.")}
+    assert keys == {
+        "core.0.weight", "core.0.bias", "core.1.conv.weight",
+        "core.3.weight", "core.3.bias", "core.4.conv.weight",
+        "core.6.weight", "core.6.bias",
+        "dense_to_cells.weight", "dense_to_cells.bias",
+    }
+    assert any(k.startswith("activation.") for k in m.state_dict())
