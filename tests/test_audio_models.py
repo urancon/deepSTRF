@@ -589,3 +589,21 @@ def test_transformer_sequence_unchanged():
         'tsfm.layers.0.norm1.weight', 'tsfm.layers.0.norm2.bias', 'tsfm.layers.0.norm2.weight',
         'tsfm.layers.0.self_attn.in_proj_bias', 'tsfm.layers.0.self_attn.in_proj_weight',
         'tsfm.layers.0.self_attn.out_proj.bias', 'tsfm.layers.0.self_attn.out_proj.weight']
+
+
+def test_transformer_windowed_time_patch_must_divide_window():
+    """Otherwise the patch conv drops the newest frames of every window (silent lag)."""
+    with pytest.raises(ValueError, match="time_patch_size"):
+        Transformer(n_frequency_bands=F, attention="windowed", temporal_window_size=9,
+                    time_patch_size=4, embedding_dim=16, n_heads=2)
+
+
+def test_wingertcnn_readout_covers_activation():
+    """Fitter(track_per_cell_best=True) restores readout tensors per neuron: the per-neuron
+    output activation must be part of the readout, or each cell gets a mismatched pair."""
+    m = WingertCNN(n_frequency_bands=32, out_neurons=N,
+                   output_activation=ParametricDoubleExponential(N))
+    ro = {id(p) for p in m.readout.parameters()}
+    assert {id(p) for p in m.activation.parameters()} <= ro
+    assert {id(p) for p in m.dense_to_cells.parameters()} <= ro
+    assert not any(k.startswith("readout.") for k in m.state_dict())

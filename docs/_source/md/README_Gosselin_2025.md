@@ -131,8 +131,9 @@ from deepSTRF.utils import frame_pool
 y_frames = frame_pool(model(stim), ds.frame_pool_weights)   # fine prediction -> frames
 ```
 
-Each frame averages only the fine bins inside it, so a causal model stays
-causal. This is how the deepSTRF benchmark models of the imaging data were
+Each frame averages the fine bins overlapping it (weighted by the overlap), so
+a pooled causal prediction looks ahead by less than one fine bin at a frame's
+end. This is how the deepSTRF benchmark models of the imaging data were
 trained (at 5 ms, as the spike data).
 
 **Auditory-nerve model.** `spec_backend="cochlear_model"` replaces the

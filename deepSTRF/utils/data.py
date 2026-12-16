@@ -475,6 +475,9 @@ def frame_pool(pred: torch.Tensor, weights: torch.Tensor) -> torch.Tensor:
     weights : torch.Tensor
         ``(T_frames, T_fine)`` averaging matrix whose rows sum to 1, e.g. the
         dataset's ``frame_pool_weights``.
+        A fine bin that straddles a frame boundary counts in both frames, in
+        proportion to its overlap, so a frame sees less than one fine bin
+        past its end.
 
     Returns
     -------

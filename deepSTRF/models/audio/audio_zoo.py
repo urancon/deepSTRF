@@ -513,9 +513,10 @@ class WingertCNN(AudioEncodingModel):
 
     @property
     def readout(self):
-        # base-class compat (validate() looks here); a property, not a second
-        # registration, so the weights appear once in the state_dict
-        return self.dense_to_cells
+        # base-class compat (validate(), Fitter's per-cell restore): the per-neuron
+        # projection AND output activation. Built on the fly, not registered, so the
+        # weights appear once in the state_dict.
+        return nn.ModuleList([self.dense_to_cells, self.activation])
 
     def forward(self, x):
         x = self.wav2spec(x)
@@ -835,6 +836,10 @@ class Transformer(AudioEncodingModel):
         E = self.embedding_dim
         if E % n_heads != 0:
             raise ValueError(f"embedding_dim={E} must be divisible by n_heads={n_heads}")
+        if self.T % self.K_T != 0:
+            # patches tile the window from its oldest frame: a remainder would drop the newest
+            raise ValueError(f"time_patch_size={self.K_T} must divide "
+                             f"temporal_window_size={self.T}")
         self.window_pad = nn.ZeroPad2d((self.T - 1, 0, 0, 0))   # causal left pad
         self.unfold = nn.Unfold(kernel_size=(self.F, self.T), stride=1)
         self.patchify = nn.Conv2d(self.C_in, E, kernel_size=(self.K_F, self.K_T),

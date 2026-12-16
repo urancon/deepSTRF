@@ -129,7 +129,8 @@ class Bagur2025Dataset(AudioNeuralDataset):
             stay at the frames; ``frame_pool_weights`` is the
             ``(T_frames, T_fine)`` matrix that averages a fine prediction onto
             the frames (:func:`deepSTRF.utils.frame_pool`). Each frame averages
-            only bins inside it, so this stays causal.
+            the fine bins overlapping it, so a pooled causal prediction looks
+            ahead by less than one fine bin at a frame's end.
         smooth : bool, default False
             Ephys: smooth each response with a 21 ms Hanning window. Not
             allowed for 2p, which the authors already smoothed.

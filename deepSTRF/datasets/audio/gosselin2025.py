@@ -135,7 +135,8 @@ class Gosselin2025Dataset(AudioNeuralDataset):
             responses stay at the frames; ``frame_pool_weights`` is the
             ``(T_frames, T_fine)`` matrix that averages a fine prediction onto
             the frames (:func:`deepSTRF.utils.frame_pool`). Each frame averages
-            only bins inside it, so this stays causal.
+            the fine bins overlapping it, so a pooled causal prediction looks
+            ahead by less than one fine bin at a frame's end.
         cochlear_channels : {"ihc", "fibres"}, default "ihc"
             ``"ihc"``: 51 channels, the mean rate of each inner hair cell's
             fibres. ``"fibres"``: all 691 model fibres (reads

@@ -379,7 +379,7 @@ def test_2p_fine_input(release, tmp_path):
     W = ds.frame_pool_weights
     assert W.shape == (T_fr, n_fine)
     assert torch.allclose(W.sum(1), torch.ones(T_fr))
-    for k in range(T_fr):
+    for k in range(T_fr):        # no fine bin starting at or after frame k's end
         late = torch.arange(n_fine) * 5.0 >= (k + 1) * frames.dt
         assert (W[k, late] == 0).all()
 

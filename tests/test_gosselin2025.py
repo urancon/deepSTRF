@@ -437,7 +437,7 @@ def test_ac_fine_input(release, tmp_path):
     W = ds.frame_pool_weights
     assert W.shape == (T_fr, n_fine) and W.dtype == torch.float32
     assert torch.allclose(W.sum(1), torch.ones(T_fr))
-    for k in range(T_fr):                    # causal: frame k averages no bin after its end
+    for k in range(T_fr):                    # no fine bin starting at or after frame k's end (lookahead < one fine bin)
         late = torch.arange(n_fine) * 5.0 >= (k + 1) * gs.AC_DT_MS
         assert (W[k, late] == 0).all()
 
