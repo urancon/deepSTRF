@@ -346,6 +346,14 @@ class ICNet(AudioEncodingModel):
         it (pass the mean training response, as a prior initialisation). Neural targets
         are sparse and low; PyTorch's default bias gives ``softplus(0) = 0.69``, and the
         first epochs are then spent pulling the output down. ``None`` keeps the default.
+        Used only when ``non_negative_output=True``.
+    non_negative_output : bool, default True
+        ``True``: softplus output, a non-negative rate (the paper). ``False``: the
+        decoder's linear projection, for signed targets (membrane potential, calcium
+        imaging); the decoder bias then keeps PyTorch's default initialisation.
+
+    .. versionchanged:: 0.1.2
+       ``non_negative_output`` added.
 
     .. versionchanged:: 0.1.1
        ``norm='layer'`` and ``receptive_field_ms=250`` are the new defaults
@@ -372,7 +380,9 @@ class ICNet(AudioEncodingModel):
                  encoder_strides: Optional[Sequence[int]] = None,
                  norm: Optional[str] = "layer",
                  receptive_field_ms: Optional[float] = 250.0,
-                 init_rate: Optional[float] = 0.05):
+                 init_rate: Optional[float] = 0.05,
+                 non_negative_output: bool = True):
+        self.non_negative_output = bool(non_negative_output)
         encoder = _ICNetEncoder(
             audio_fs=audio_fs, dt_ms=dt_ms,
             n_filters=n_filters,
@@ -398,7 +408,7 @@ class ICNet(AudioEncodingModel):
         # readout: per-timestep linear projection from the 64-dim latent
         # to N output neurons + softplus (Poisson head).
         self.decoder = nn.Linear(bottleneck_channels, out_neurons, bias=True)
-        if init_rate is not None:
+        if init_rate is not None and self.non_negative_output:
             # softplus(bias) = init_rate: the initial prediction sits at the response scale
             # instead of softplus(0) = 0.69, as for the parametric output activations
             if init_rate <= 0:
@@ -424,13 +434,15 @@ class ICNet(AudioEncodingModel):
         Returns
         -------
         torch.Tensor
-            Predicted spike rate, shape ``(B, N, 1, T_neural)``. Non-negative
-            (softplus output) — pair with :func:`~deepSTRF.metrics.poisson_loss`.
+            Predicted response, shape ``(B, N, 1, T_neural)``. Non-negative
+            (softplus output, pair with :func:`~deepSTRF.metrics.poisson_loss`)
+            unless ``non_negative_output=False``.
         """
         y = self.wav2spec(x)                 # (B, 1, bottleneck, T_neural)
         y = y.squeeze(1)                     # (B, bottleneck, T_neural)
         y = y.transpose(-1, -2)              # (B, T_neural, bottleneck)
         y = self.decoder(y)                  # (B, T_neural, N)
-        y = F.softplus(y)                    # non-negative rate
+        if self.non_negative_output:
+            y = F.softplus(y)                # non-negative rate
         y = y.transpose(-1, -2)              # (B, N, T_neural)
         return y.unsqueeze(-2)               # (B, N, 1, T_neural)

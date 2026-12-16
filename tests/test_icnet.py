@@ -201,3 +201,20 @@ def test_icnet_init_rate():
     assert torch.allclose(F.softplus(m.decoder.bias), torch.full((3,), 0.05), atol=1e-6)
     with pytest.raises(ValueError):
         ICNet(audio_fs=16000, out_neurons=3, dt_ms=5.0, init_rate=0.0)
+
+
+def test_icnet_signed_output():
+    """non_negative_output=False drops the final softplus: the output is the
+    decoder's linear projection, so it can go negative."""
+    from deepSTRF.models.audio import ICNet
+    torch.manual_seed(0)
+    pos = ICNet(audio_fs=16000, out_neurons=4, dt_ms=5.0).eval()
+    lin = ICNet(audio_fs=16000, out_neurons=4, dt_ms=5.0, non_negative_output=False).eval()
+    lin.load_state_dict(pos.state_dict())
+    with torch.no_grad():
+        lin.decoder.bias.fill_(-10.0)
+        pos.decoder.bias.fill_(-10.0)
+        x = torch.randn(2, 1, 16000)
+        y_lin, y_pos = lin(x), pos(x)
+    assert (y_lin < 0).any()
+    assert torch.allclose(torch.nn.functional.softplus(y_lin), y_pos, atol=1e-6)
