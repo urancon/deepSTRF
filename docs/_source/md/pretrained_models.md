@@ -7,7 +7,7 @@ the [benchmark page](benchmark.md#published-models). Each repository holds the
 weights, a model card (architecture, training data and recipe, test scores,
 how to cite), the exact data split and the test score of every neuron; the
 training curves of every benchmark run are on
-[Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark).
+[Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark?nw=71un62v7axy).
 
 ## Loading a pretrained model
 
