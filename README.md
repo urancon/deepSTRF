@@ -24,7 +24,7 @@ deepSTRF now works in both directions. Besides **encoding** models (sound → ne
 
 👉 [Decoding docs](https://deepstrf.readthedocs.io/en/latest/_source/md/decoding.html) · [Tutorial notebook](examples/decoding_tutorial_yang2025.ipynb) ([open in Colab](https://colab.research.google.com/github/urancon/deepSTRF/blob/develop/examples/decoding_tutorial_yang2025.ipynb)) · [Yang 2025 dataset page](https://deepstrf.readthedocs.io/en/latest/_source/md/README_Yang_2025.html)
 
-Available on `develop` (`pip install git+https://github.com/urancon/deepSTRF.git@develop`); it will ship in the next release.
+In the PyPI release since 0.1.1 (`pip install deepSTRF`).
 
 ----
 
