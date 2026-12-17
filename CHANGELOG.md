@@ -8,6 +8,48 @@ While the version is `0.x`, the public API may still change between minor releas
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-17
+
+Loads the models of the deepSTRF benchmark, published under the
+[deepSTRF](https://huggingface.co/deepSTRF) organization on the Hugging Face
+Hub, with `Class.from_pretrained(...)` alone. They need this version or later.
+
+### Added
+- **`WingertCNN`** in the audio zoo: the separable population CNN of
+  Pennington & David (2023) and Wingert et al. (2026). Strictly causal; its
+  `readout` holds the per-neuron output activation, so
+  `Fitter(track_per_cell_best=True)` restores each neuron's weights together.
+- **Windowed attention for `Transformer`**:
+  `Transformer(attention="windowed", temporal_window_size=T)` attends over the
+  patches of the last T frames at every step (learned positional embedding,
+  mean pooling). The default `attention="sequence"` is unchanged. New
+  `dim_feedforward` and `dropout` arguments keep the old defaults.
+- **`ICNet(non_negative_output=False)`**: linear output, for signed targets
+  (membrane potential, calcium imaging).
+- **`fine_dt_ms`** for `Gosselin2025Dataset` (AC, calcium imaging) and
+  `Bagur2025Dataset` (2p): the spectrogram is computed at a finer bin than the
+  imaging frames; `frame_pool_weights` and `deepSTRF.utils.frame_pool` average
+  a fine prediction onto the frames.
+- **`audio_fs`** other than 192 kHz for Gosselin 2025 and Bagur 2025 resamples
+  the trial waveforms (`return_waveform=True`).
+
+### Changed
+- **Hub `config.json`** records `nn.Identity` and the parametric output
+  activations and rebuilds them on load, so `extra_kwargs` is no longer needed
+  for them. It also records the deepSTRF and torch versions. Configs written by
+  0.1.1 still load.
+- **Documentation**: a Benchmark page (protocol, results of 7 architectures on
+  16 datasets, the 18 published models, links to the training runs on Weights
+  & Biases); a benchmark top-3 table on every benchmarked dataset page; the
+  pretrained-models page, the README quickstart and the
+  `load_pretrained_statenet_ns1` notebook use `deepSTRF/statenet-ns1`; new
+  homepage illustration.
+
+### Fixed
+- **`save_pretrained` failed for every `ICNet`**: its decoder is registered as
+  both `decoder` and `readout`, and safetensors refuses shared tensors. Aliased
+  tensors are now saved once and restored under every name.
+
 ## [0.1.1] - 2026-12-15
 
 ### Added
@@ -328,6 +370,7 @@ First public release, available on PyPI: `pip install deepSTRF`.
 - **Packaging** — published to PyPI via GitHub Actions Trusted Publishing
   (OIDC); ships inline type hints (PEP 561 `py.typed`).
 
-[Unreleased]: https://github.com/urancon/deepSTRF/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/urancon/deepSTRF/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/urancon/deepSTRF/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/urancon/deepSTRF/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/urancon/deepSTRF/releases/tag/v0.1.0
