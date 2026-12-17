@@ -1,10 +1,13 @@
 # Pretrained models
 
-This page is the canonical registry of pretrained checkpoints we publish on
-the [Hugging Face Hub](https://huggingface.co/). For each entry you'll find
-the architecture, the training recipe, the dataset and split, the test
-metrics we reported at upload time, and the deepSTRF commit SHA used to
-train it — enough to reproduce the model from scratch if needed.
+The pretrained models we publish live on the Hugging Face Hub, under the
+[deepSTRF organisation](https://huggingface.co/deepSTRF). They are the best
+models of the [deepSTRF benchmark](benchmark.md), listed with their scores on
+the [benchmark page](benchmark.md#published-models). Each repository holds the
+weights, a model card (architecture, training data and recipe, test scores,
+how to cite), the exact data split and the test score of every neuron; the
+training curves of every benchmark run are on
+[Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark).
 
 ## Loading a pretrained model
 
@@ -14,7 +17,7 @@ where the checkpoint lives:
 ```python
 from deepSTRF.models.audio import StateNet
 
-model = StateNet.from_pretrained("urancon/deepSTRF-statenet-gru-ns1")
+model = StateNet.from_pretrained("deepSTRF/statenet-ns1")
 model.eval()
 ```
 
@@ -26,9 +29,9 @@ Common kwargs:
 
 ```python
 model = StateNet.from_pretrained(
-    "urancon/deepSTRF-statenet-gru-ns1",
+    "deepSTRF/statenet-ns1",
     map_location="cuda",            # or a torch.device
-    revision="v1.0",                # pin a Hub branch / tag / commit SHA
+    revision="main",                # pin a Hub branch / tag / commit SHA
     return_metadata=True,           # also get the metadata.json blob
 )
 ```
@@ -80,81 +83,22 @@ and a one-liner about the training recipe.
 
 ## Registry
 
-### `urancon/deepSTRF-statenet-gru-ns1`
+The published models, their datasets and benchmark scores are listed on the
+[benchmark page](benchmark.md#published-models). Each model card gives the
+loader call that reproduces the data the model was trained on, so that model
+outputs and recorded neurons line up:
 
-> StateNet GRU population model fit jointly on the 119 ferret A1 cells of
-> NS1 (Harper et al. 2016, Rahman et al. 2020). Reference checkpoint for
-> the canonical fit demo.
+```python
+import json
+from huggingface_hub import hf_hub_download
+from deepSTRF.models.audio import StateNet
+from deepSTRF.datasets.audio.ns1 import NS1Dataset
 
-- **Hub repo:** <https://huggingface.co/urancon/deepSTRF-statenet-gru-ns1>
-- **Model class:** [`StateNet`](https://github.com/urancon/deepSTRF/blob/develop/deepSTRF/models/audio/audio_zoo.py)
-- **Architecture kwargs:**
+repo = "deepSTRF/statenet-ns1"
+model = StateNet.from_pretrained(repo).eval()
+neurons = json.load(open(hf_hub_download(repo, "neurons.json")))  # output k <-> neurons[k]
+split = json.load(open(hf_hub_download(repo, "split.json")))      # train / val / test sounds
+ds = NS1Dataset(smooth=True, dt_ms=5.0, download=True)
+```
 
-  ```python
-  StateNet(
-      n_frequency_bands=34,
-      hidden_channels=7,
-      kernel_size=7, stride=3,
-      connectivity="LC",
-      rnn_type="GRU",
-      out_neurons=119,    # population over all NS1 cells
-  )
-  ```
-- **Trainable params:** ~39k.
-- **Dataset:** NS1 (`deepSTRF.datasets.audio.ns1.NS1Dataset`),
-  `dt_ms=5.0`, `smooth=True`, auto-downloaded from OSF + the DNet
-  companion repo on first instantiation. The NS1 data are released on
-  [OSF](https://osf.io/ayw2p/) under
-  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); see the
-  [NS1 page](README_NS1.md) for what to cite.
-- **Split (by stim index, 0-indexed, 20 stims total):**
-    - train: `[0..13]`  (14 stims)
-    - val:   `[14, 15, 16]`
-    - test:  `[17, 18, 19]`
-- **Optimizer:** `AdamW(lr=1e-3, weight_decay=0.0)`.
-- **Loss:** `mse_loss(pred, gt_psth)` where `gt_psth = responses.nanmean(dim=2, keepdim=True)`.
-- **Fitter config:** `max_epochs=80, patience=15, monitor="val_cc_norm", mode="max"`.
-- **Random seed:** `0` (via `set_random_seed`).
-
-**Test metrics** (held-out 3-stim split, recorded at upload time — see
-`metadata.json` on the Hub for the full blob):
-
-| Metric                          | Value  |
-|---------------------------------|--------|
-| `cc` (Pearson r, mean)          | +0.659 |
-| `cc` (Pearson r, median)        | +0.681 |
-| `cc_norm` (Schoppe, mean)       | +0.770 |
-| `cc_norm` (Schoppe, median)     | +0.796 |
-| MSE loss                        |  0.016 |
-
-These numbers were recorded on responses smoothed with the Hanning kernel
-deepSTRF used before its correction (15 ms wide at `dt_ms=5` instead of the
-nominal 21 ms, and not sum-normalised). With the current kernel the same
-checkpoint scores `cc` about 0.03 higher, and its predictions are about 2x
-the (now sum-normalised) targets, which affects MSE but not `cc` or
-`cc_norm`.
-
-For orientation: published mean `cc_norm` for StateNet on NS1 is in the
-0.7–0.8 range with leave-one-out training.
-
-**Training cost:** ~5 min on a single mid-range GPU, 80 epochs.
-
-**Trained at deepSTRF commit:** `c07e561f` (= the commit that introduced
-this registry entry — pinning it reproduces the recipe exactly).
-
-**Reproducing**
-
-The canonical fit demo is `examples/fit_ns1_statenet.ipynb` (also rendered
-on RTD), which runs the same recipe interactively. For the upload itself
-we used a throwaway driver `_train_push_statenet_ns1.py` (gitignored — the
-recipe above is the full record) which calls `model.push_to_hub(...)`
-after training.
-
-The deepSTRF commit SHA used at upload time is recorded in
-`metadata.json` next to the checkpoint on the Hub
-(`metadata["library_commit"]`); pinning that commit + the recipe above
-should reproduce the published numbers within sampling noise.
-
----
-
-*Last updated: 2026-05-05*
+The published models need deepSTRF 0.1.2 or later.
