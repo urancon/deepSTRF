@@ -84,19 +84,13 @@ reconstructs occluded syllables in conspecific song. Nature Communications,
 
 ## Benchmark results
 
-Quick baseline established from `examples/le_2025_baseline.ipynb`:
-`nat8b`, `dt_ms=5`, 50-band gammatone, train on 6 motifs, val/test 1 each,
-**Continuous variant only** (8 unoccluded motifs, no occlusion).
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
 
-|   **Area**    | **Model backbone** | **Rank** | **Remarks** | **Params / nrn** | **Perfs <br/>(CCraw / CCnorm) [%]** |                **Paper (backbone)**                |
-|:-------------:|:------------------:|:--------:|:-----------:|:----------------:|:-----------------------------------:|:--------------------------------------------------:|
-| **nat8b (all areas)** |  StateNet (GRU) | 🥇 | pop, 6-train | 1,030 | 18.3 / 46.5 (median) | this notebook |
-
-This is a no-tuning baseline — proper LOOCV across all 8 motifs and a
-hyperparameter sweep are expected to push CCnorm appreciably higher.
-This baseline fits only the 8 `C` stimuli of one experiment, so no audio is
-shared across its sets; for fits on all variants and experiments, use
-`song_split` (see *Train / val / test split* below).
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | StateNet | 0.561 ± 0.017 | 0.312 | 123,775 | [deepSTRF/statenet-le](https://huggingface.co/deepSTRF/statenet-le) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-le/workspace) |
+| 🥈 | ICNet | 0.524 ± 0.003 | 0.294 | 1,106,797 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-le/workspace) |
+| 🥉 | Transformer | 0.481 ± 0.019 | 0.272 | 52,737 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-le/workspace) |
 
 
 ## Setup

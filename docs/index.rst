@@ -11,8 +11,14 @@ predicting trial-resolved neural responses (spikes, calcium fluorescence, EEG,
 intracellular potential, ...) from naturalistic stimuli with deep neural network
 models. It bundles a growing zoo of publicly available recordings, a unified
 four-slot model template, pretrained checkpoints on the
-`Hugging Face Hub <https://huggingface.co/urancon>`_, a NaN-aware metrics suite,
+`Hugging Face Hub <https://huggingface.co/deepSTRF>`_, a NaN-aware metrics suite,
 and a thin opt-in training utility.
+
+The :doc:`deepSTRF benchmark <_source/md/benchmark>` trains seven model
+architectures on fifteen training sets with one common recipe. Its best models
+are published on the Hugging Face Hub, and the training curves and per-neuron
+scores of all its runs are on
+`Weights & Biases <https://wandb.ai/deepstrf-benchmark/benchmark>`_.
 
 deepSTRF also works in the other direction: its **decoding** API reconstructs the
 sound from neural activity, with the same datasets, metrics and ``Fitter``. See
@@ -69,8 +75,9 @@ The sidebar groups pages into five sections:
    to obtain the data (auto-download where possible).
 
 **Models**
-   The model zoo, the standalone AdapTrans module documentation, and the
-   registry of pretrained checkpoints we publish on the Hugging Face Hub.
+   The model zoo, the standalone AdapTrans module documentation, the
+   benchmark of the model zoo across datasets, and the pretrained checkpoints
+   we publish on the Hugging Face Hub.
 
 **Examples**
    Runnable notebooks, also available under the ``examples/`` folder of the
@@ -142,6 +149,7 @@ welcome to add yours.
    _source/md/README_AdapTrans.md
    _source/md/wav2spec.md
    _source/md/README_gradmap_strf.md
+   _source/md/benchmark.md
    _source/md/pretrained_models.md
 
 

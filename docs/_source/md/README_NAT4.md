@@ -38,14 +38,15 @@
 
 ## Benchmark results
 
-| **Area** | **Model backbone** | **Rank** |                  **Remarks**                  | **Params / nrn** | **Perfs <br/>(CCraw / CCnorm) [%]** |                                        **Paper (backbone)**                                         | 
-|:--------:|:------------------:|:--------:|:---------------------------------------------:|:----------------:|:-----------------------------------:|:---------------------------------------------------------------------------------------------------:|
-|  **A1**  |      StateNet      |    🥇    |                   LSTM, pop                   |      40,271      |             46.6 / 65.1             |                     [Rançon et al.](https://doi.org/10.1101/2025.01.08.631909)                      |
-|          |       2D-CNN       |    🥈    | [AdapTrans](docs_md/README_AdapTrans.md), pop |      XX,XXX      |             46.4 / 64.5             | [Pennington et al.](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011110) |
-|          |    Transformer     |    🥉    |                      pop                      |      28,437      |             46.6 / 64.4             |                     [Rançon et al.](https://doi.org/10.1101/2025.01.08.631909)                      |
-| **PEG**  |    Transformer     |    🥇    |                      pop                      |      28,437      |             39.7 / 55.5             | [Pennington et al.](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011110) |
-|          |       2D-CNN       |    🥈    | [AdapTrans](docs_md/README_AdapTrans.md), pop |      XX,XXX      |             39.2 / 55.2             | [Pennington et al.](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011110) |
-|          |      StateNet      |    🥉    |                   LSTM, pop                   |      40,271      |             38.9 / 54.7             | [Pennington et al.](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011110) |
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | ICNet | 0.659 ± 0.002 | 0.443 | 1,812,508 | [deepSTRF/icnet-nat4](https://huggingface.co/deepSTRF/icnet-nat4) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-nat4/workspace) |
+| 🥈 | StateNet | 0.649 ± 0.002 | 0.443 | 169,312 | [deepSTRF/statenet-nat4](https://huggingface.co/deepSTRF/statenet-nat4) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-nat4/workspace) |
+| 🥉 | Transformer | 0.637 ± 0.003 | 0.433 | 124,834 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-nat4/workspace) |
+
+Scores pool A1 and PEG; the per-area scores of the published models are in their model cards.
 
 
 ## Setup

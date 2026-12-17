@@ -79,6 +79,17 @@ at least one trial with 10 or more spike times in a 5-ms bin; across all cells,
 the median share of inter-spike intervals below 1 ms is 1.1 %). Pass
 `drop_artifact_cells=False` to load the archive as released.
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | StateNet | 0.749 ± 0.004 | 0.591 | 93,833 | [deepSTRF/statenet-aa2](https://huggingface.co/deepSTRF/statenet-aa2) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-aa2/workspace) |
+| 🥈 | Transformer | 0.735 ± 0.006 | 0.583 | 55,087 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-aa2/workspace) |
+| 🥉 | WingertCNN | 0.688 ± 0.002 | 0.553 | 75,235 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-aa2/workspace) |
+
+
 ## Setup
 
 **Requirements**: a [CRCNS account](https://crcns.org/register).

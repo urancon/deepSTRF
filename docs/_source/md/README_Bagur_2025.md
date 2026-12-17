@@ -60,6 +60,27 @@ as sound-responsive.
 - No trial is missing.
 
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+**Spikes (IC + MGB)**
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | ICNet | 0.803 ± 0.008 | 0.421 | 2,674,126 | [deepSTRF/icnet-bagur-ephys](https://huggingface.co/deepSTRF/icnet-bagur-ephys) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-bagur-ephys/workspace) |
+| 🥈 | Transformer | 0.773 ± 0.004 | 0.408 | 78,518 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-bagur-ephys/workspace) |
+| 🥉 | StateNet | 0.772 ± 0.005 | 0.406 | 134,146 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-bagur-ephys/workspace) |
+
+**2-photon imaging (AC + MGB + IC)**
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | Transformer | 0.642 ± 0.005 | 0.293 | 3,069,251 | [deepSTRF/transformer-bagur-2p](https://huggingface.co/deepSTRF/transformer-bagur-2p) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-bagur-2p/workspace) |
+| 🥈 | ICNet (linear output) | 0.622 ± 0.009 | 0.286 | 17,749,991 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-bagur-2p/workspace) |
+| 🥉 | StateNet | 0.616 ± 0.008 | 0.286 | 5,503,699 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-bagur-2p/workspace) |
+
+
 ## Setup
 
 ```python

@@ -29,6 +29,17 @@ Threshold-crossing **multi-unit activity (MUA)** from 1718 recording channels ac
 
 By default both stim classes go through the same mel-spectrogram pipeline (`audio_fs=16 000`, `n_mels=80`, `fmax=8 000`, `window_ms=25`, `compression='log1p'`, `spec_zscore=True`) so two instances are concat-compatible. These defaults match Ahmed 2025's Kaldi-fbank convention as closely as the deepSTRF mel pipeline allows: 80 mel bands, log compression, per-band per-stim z-score, ~25 ms FFT window. The 8 kHz cap matches Ahmed 2025's STRF baseline cochleagram (`50–8000 Hz`, p8).
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | ICNet | 0.675 ± 0.005 | 0.409 | 1,164,721 | [deepSTRF/icnet-downer](https://huggingface.co/deepSTRF/icnet-downer) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-downer/workspace) |
+| 🥈 | Transformer | 0.631 ± 0.005 | 0.388 | 90,507 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-downer/workspace) |
+| 🥉 | WingertCNN | 0.621 ± 0.004 | 0.386 | 132,833 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-downer/workspace) |
+
+
 ## Setup
 
 Easiest path — auto-download from Zenodo into the platformdirs cache (heads up: **the archive is ~29 GB**):

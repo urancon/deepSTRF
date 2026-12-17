@@ -24,7 +24,7 @@ deepSTRF now works in both directions. Besides **encoding** models (sound → ne
 
 👉 [Decoding docs](https://deepstrf.readthedocs.io/en/latest/_source/md/decoding.html) · [Tutorial notebook](examples/decoding_tutorial_yang2025.ipynb) ([open in Colab](https://colab.research.google.com/github/urancon/deepSTRF/blob/develop/examples/decoding_tutorial_yang2025.ipynb)) · [Yang 2025 dataset page](https://deepstrf.readthedocs.io/en/latest/_source/md/README_Yang_2025.html)
 
-Available on `develop` (`pip install git+https://github.com/urancon/deepSTRF.git@develop`); it will ship in the next release.
+In the PyPI release since 0.1.1 (`pip install deepSTRF`).
 
 ----
 
@@ -34,14 +34,16 @@ deepSTRF is a community-oriented library for **system identification of sensory 
 
 - **Datasets.** A growing zoo of publicly available recordings (auditory cortex, midbrain, songbird auditory pallium, EEG, ...) behind a single `NeuralDataset` API with consistent NaN-sentinel handling for missing trials, optional `download=True` auto-download, and built-in selection / concatenation utilities.
 - **Models.** A unified four-slot template (`wav2spec → prefiltering → core → readout`) with reference implementations of widely used encoders (Linear, 2D-CNN, StateNet, DNet, Transformer, NRF) and the **AdapTrans** module of ON/OFF auditory adaptation.
-- **Pretrained checkpoints** published on the [Hugging Face Hub](https://huggingface.co/urancon).
+- **Benchmark and pretrained models.** Seven architectures benchmarked on fifteen training sets with one common recipe ([results](https://deepstrf.readthedocs.io/en/latest/_source/md/benchmark.html)); the best models are published on the [Hugging Face Hub](https://huggingface.co/deepSTRF), and the training runs on [Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark).
 - **Metrics.** NaN-aware Pearson, FVE, Schoppe-normalized correlation, signal/noise power, coherence — all functional and `torch.compile`-friendly.
 - **Training utility.** A thin opt-in `Fitter` (~150 lines) for early-stopping + best-checkpoint training, on top of the canonical PyTorch loop.
 - **Decoding.** The reverse direction — reconstructing the sound from neural activity — with decoder models, decoding metrics and the same `Fitter` (see [above](#-new-decoding--reconstruct-the-sound-from-neural-activity)).
 
 📖 **Full documentation: [deepstrf.readthedocs.io](https://deepstrf.readthedocs.io/)**
 
-![placeholder.png](https://raw.githubusercontent.com/urancon/deepSTRF/develop/docs/_source/img/homepage_illustration.png)
+![A published deepSTRF model predicting three ferret A1 neurons on a held-out sound](https://raw.githubusercontent.com/urancon/deepSTRF/develop/docs/_source/img/homepage_illustration.png)
+
+*The published [`deepSTRF/statenet-ns1`](https://huggingface.co/deepSTRF/statenet-ns1) model on a sound it never heard during training: spectrogram (top) and, for three neurons of ferret primary auditory cortex (NS1), the recorded response (grey) and the model's prediction (blue). r: correlation on this sound; the three neurons with the highest r on it are shown.*
 
 ----
 
@@ -79,13 +81,14 @@ from deepSTRF.metrics import corrcoef, normalized_corrcoef
 from deepSTRF.utils.data import neural_collate
 
 # 1) Load a dataset (auto-downloads to a local cache the first time).
-ds = NS1Dataset(download=True, dt_ms=5)
+ds = NS1Dataset(smooth=True, download=True, dt_ms=5.0)   # as in the model card
 loader = DataLoader(ds, batch_size=8, collate_fn=neural_collate)
 
 # 2) Load a pretrained model from the Hugging Face Hub.
-model = StateNet.from_pretrained("urancon/deepSTRF-statenet-gru-ns1").eval()
+model = StateNet.from_pretrained("deepSTRF/statenet-ns1").eval()
 
 # 3) Score it. Each batch is a dict: 'stims', 'responses', 'valid_mask', 'stim_meta'.
+#    (This first batch includes training sounds; the model card gives the held-out test score.)
 batch     = next(iter(loader))
 responses = batch['responses']
 pred      = model(batch['stims'])                           # (B, N, R=1, T)
@@ -155,17 +158,28 @@ Runnable notebooks live under [`examples/`](examples/) — each opens in Colab i
 
 ## 🏁 Benchmark
 
-Current top model on each dataset. Want to claim the podium? Open a PR with a ready-to-deploy PyTorch class so others can reproduce.
+Seven architectures (Linear, LN, NRF, WingertCNN, Transformer, StateNet, ICNet) trained with one common recipe on fifteen training sets, five seeds each. Scores: median over neurons of the noise-corrected correlation (cc_norm) on held-out test sounds, mean ± SD over seeds. Best model of each dataset below; all architectures, the protocol and every published model are on the [benchmark page](https://deepstrf.readthedocs.io/en/latest/_source/md/benchmark.html), and the training runs on [Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark).
 
-|   **Dataset**   | **Model**   | **Remarks** | **Params / nrn** | **CCraw / CCnorm [%]** |                          **Paper**                          |
-|:---------------:|:-----------:|:-----------:|:----------------:|:----------------------:|:-----------------------------------------------------------:|
-|     **NS1**     | StateNet    | GRU, pop    |      30,465      |       55.6 / 75.1      | [Rançon et al.](https://doi.org/10.1038/s42003-025-08858-3) |
-|   **NAT4 A1**   | StateNet    | LSTM, pop   |      40,271      |       46.6 / 65.1      | [Rançon et al.](https://doi.org/10.1038/s42003-025-08858-3) |
-|  **NAT4 PEG**   | Transformer | pop         |      28,437      |       39.7 / 55.5      | [Rançon et al.](https://doi.org/10.1038/s42003-025-08858-3) |
-| **AA1 Field L** | StateNet    | GRU, pop    |      24,900      |          / 71.0        | [Rançon et al.](https://doi.org/10.1038/s42003-025-08858-3) |
-|   **AA1 MLd**   | StateNet    | Mamba, pop  |      32,334      |          / 73.4        | [Rançon et al.](https://doi.org/10.1038/s42003-025-08858-3) |
+| Dataset | Best model | cc_norm | Weights |
+|:---|:---|:---:|:---|
+| AA1 | StateNet | 0.764 ± 0.008 | [deepSTRF/statenet-aa2](https://huggingface.co/deepSTRF/statenet-aa2) |
+| AA2 | StateNet | 0.749 ± 0.004 | [deepSTRF/statenet-aa2](https://huggingface.co/deepSTRF/statenet-aa2) |
+| AA4 | StateNet | 0.833 ± 0.003 | [deepSTRF/statenet-aa4](https://huggingface.co/deepSTRF/statenet-aa4) |
+| Le 2025 | StateNet | 0.561 ± 0.017 | [deepSTRF/statenet-le](https://huggingface.co/deepSTRF/statenet-le) |
+| NS1 | StateNet | 0.817 ± 0.007 | [deepSTRF/statenet-ns1](https://huggingface.co/deepSTRF/statenet-ns1) |
+| NAT4 | ICNet | 0.659 ± 0.002 | [deepSTRF/icnet-nat4](https://huggingface.co/deepSTRF/icnet-nat4) |
+| Espejo 2019 | StateNet | 0.624 ± 0.005 | [deepSTRF/statenet-espejo](https://huggingface.co/deepSTRF/statenet-espejo) |
+| Wingert 2026 | ICNet | 0.582 ± 0.002 | [deepSTRF/icnet-wingert](https://huggingface.co/deepSTRF/icnet-wingert) |
+| Downer 2025 | ICNet | 0.675 ± 0.005 | [deepSTRF/icnet-downer](https://huggingface.co/deepSTRF/icnet-downer) |
+| AC1 Wehr | StateNet | 0.404 ± 0.018 | [deepSTRF/statenet-ac1-wehr](https://huggingface.co/deepSTRF/statenet-ac1-wehr) |
+| AC1 Asari A1 | WingertCNN | 0.349 ± 0.035 | [deepSTRF/wingertcnn-ac1-asari-a1](https://huggingface.co/deepSTRF/wingertcnn-ac1-asari-a1) |
+| AC1 Asari MGB | StateNet | 0.453 ± 0.035 | [deepSTRF/statenet-ac1-asari-mgb](https://huggingface.co/deepSTRF/statenet-ac1-asari-mgb) |
+| Gosselin ephys | ICNet | 0.812 ± 0.002 | [deepSTRF/icnet-gosselin-ephys](https://huggingface.co/deepSTRF/icnet-gosselin-ephys) |
+| Gosselin 2p | Transformer | 0.645 ± 0.016 | [deepSTRF/transformer-gosselin-2p](https://huggingface.co/deepSTRF/transformer-gosselin-2p) |
+| Bagur ephys | ICNet | 0.803 ± 0.008 | [deepSTRF/icnet-bagur-ephys](https://huggingface.co/deepSTRF/icnet-bagur-ephys) |
+| Bagur 2p | Transformer | 0.642 ± 0.005 | [deepSTRF/transformer-bagur-2p](https://huggingface.co/deepSTRF/transformer-bagur-2p) |
 
-> **Note.** The three CRCNS AC1 datasets (Wehr, Asari A1, Asari MGB) are single-unit fitting only and yield very different results depending on response preprocessing (detrending, spikes vs. raw potential, ...). Their benchmark will be reported separately.
+AA1 is scored on the AA1 neurons of the AA2 models. Want to claim the podium? Open a PR with a ready-to-deploy PyTorch class so others can reproduce.
 
 ----
 

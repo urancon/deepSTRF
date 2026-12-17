@@ -263,7 +263,7 @@ def download_pretrained(
     Parameters
     ----------
     repo_id : str
-        E.g. ``"urancon/deepSTRF-statenet-gru-ns1"``.
+        E.g. ``"deepSTRF/statenet-ns1"``.
     cache_dir : path-like, optional
         Override the HF Hub cache root. Defaults to
         ``~/.cache/huggingface/hub``.
