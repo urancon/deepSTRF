@@ -59,6 +59,17 @@
 **deepSTRF parses the archive directly — `nems0` is not required.**
 
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | ICNet | 0.582 ± 0.002 | 0.386 | 3,703,706 | [deepSTRF/icnet-wingert](https://huggingface.co/deepSTRF/icnet-wingert) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-wingert/workspace) |
+| 🥈 | Transformer | 0.489 ± 0.001 | 0.324 | 396,002 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-wingert/workspace) |
+| 🥉 | WingertCNN | 0.480 ± 0.003 | 0.315 | 676,210 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-wingert/workspace) |
+
+
 ## Setup
 
 Easiest path — auto-download from Zenodo into the platformdirs cache:

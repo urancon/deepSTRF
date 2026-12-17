@@ -58,6 +58,17 @@ A total of 170 different clips of conspecific vocalizations (songs and calls) an
   - Pad/cut to the right (present/future time steps) so that trials have the same duration
 
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | StateNet | 0.833 ± 0.003 | 0.590 | 172,184 | [deepSTRF/statenet-aa4](https://huggingface.co/deepSTRF/statenet-aa4) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-aa4/workspace) |
+| 🥈 | ICNet | 0.787 ± 0.002 | 0.555 | 990,320 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-aa4/workspace) |
+| 🥉 | Transformer | 0.778 ± 0.003 | 0.547 | 100,720 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-aa4/workspace) |
+
+
 ## Setup
 
 **Requirements**: a [CRCNS account](https://crcns.org/register).

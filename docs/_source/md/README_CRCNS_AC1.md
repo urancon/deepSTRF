@@ -90,6 +90,35 @@ Wehr stimuli are documented by their fragment name (``humpback whale``,
 ``<n>s`` and long ``<n>l`` cuts of the same recording). The loader resolves
 the exact segment files and records them in ``stim_meta['segment_files']``.
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+**Wehr (A1, intracellular)**
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | StateNet | 0.404 ± 0.018 | 0.350 | 45,819 | [deepSTRF/statenet-ac1-wehr](https://huggingface.co/deepSTRF/statenet-ac1-wehr) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-ac1-wehr/workspace) |
+| 🥈 | ICNet (linear output) | 0.387 ± 0.029 | 0.316 | 1,072,857 | [deepSTRF/icnet-ac1-wehr](https://huggingface.co/deepSTRF/icnet-ac1-wehr) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-ac1-wehr/workspace) |
+| 🥉 | WingertCNN | 0.309 ± 0.008 | 0.270 | 16,511 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-ac1-wehr/workspace) |
+
+**Asari A1 (intracellular)**
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | WingertCNN | 0.349 ± 0.035 | 0.325 | 17,561 | [deepSTRF/wingertcnn-ac1-asari-a1](https://huggingface.co/deepSTRF/wingertcnn-ac1-asari-a1) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-ac1-asari-a1/workspace) |
+| 🥈 | ICNet (linear output) | 0.324 ± 0.075 | 0.313 | 1,074,215 | [deepSTRF/icnet-ac1-asari-a1](https://huggingface.co/deepSTRF/icnet-ac1-asari-a1) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-ac1-asari-a1/workspace) |
+| 🥉 | StateNet | 0.310 ± 0.054 | 0.284 | 47,009 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-ac1-asari-a1/workspace) |
+
+**Asari MGB (extracellular)**
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | StateNet | 0.453 ± 0.035 | 0.446 | 44,799 | [deepSTRF/statenet-ac1-asari-mgb](https://huggingface.co/deepSTRF/statenet-ac1-asari-mgb) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-ac1-asari-mgb/workspace) |
+| 🥈 | Transformer | 0.399 ± 0.102 | 0.372 | 14,507 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-ac1-asari-mgb/workspace) |
+| 🥉 | Linear | 0.320 ± 0.038 | 0.314 | 17,264 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/linear-ac1-asari-mgb/workspace) |
+
+
 ## Processing pipeline
 
 The loader is fully Python (no MATLAB runtime). Each instantiation:

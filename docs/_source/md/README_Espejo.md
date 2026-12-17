@@ -32,6 +32,17 @@ Both releases sample at **fs = 100 Hz** → `dt = 10 ms` native.
 **deepSTRF parses these archives directly — NEMS0 is no longer required.** Three VMN sites (`chn002h`, `eno023c`, `eno028f`) store responses as `RasterizedSignal` CSVs rather than `PointProcess` HDF5; the native loader handles both transparently.
 
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | StateNet | 0.624 ± 0.005 | 0.430 | 112,288 | [deepSTRF/statenet-espejo](https://huggingface.co/deepSTRF/statenet-espejo) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-espejo/workspace) |
+| 🥈 | ICNet | 0.620 ± 0.007 | 0.419 | 1,701,340 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-espejo/workspace) |
+| 🥉 | Transformer | 0.603 ± 0.005 | 0.410 | 85,090 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-espejo/workspace) |
+
+
 ## Setup
 
 Easiest path — auto-download from Zenodo into the platformdirs cache:

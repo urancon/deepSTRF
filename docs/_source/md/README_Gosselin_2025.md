@@ -57,6 +57,27 @@ file, so 50 dB and 70 dB versions of a sound differ by exactly 20 dB.
 - AC was imaged in different mice from CN / IC.
 
 
+## Benchmark results
+
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
+
+**Spikes (CN + IC)**
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | ICNet | 0.812 ± 0.002 | 0.419 | 5,931,380 | [deepSTRF/icnet-gosselin-ephys](https://huggingface.co/deepSTRF/icnet-gosselin-ephys) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/icnet-gosselin-ephys/workspace) |
+| 🥈 | Transformer | 0.760 ± 0.005 | 0.393 | 186,330 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-gosselin-ephys/workspace) |
+| 🥉 | WingertCNN | 0.751 ± 0.004 | 0.390 | 335,100 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-gosselin-ephys/workspace) |
+
+**2-photon imaging (AC)**
+
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | Transformer | 0.645 ± 0.016 | 0.302 | 341,235 | [deepSTRF/transformer-gosselin-2p](https://huggingface.co/deepSTRF/transformer-gosselin-2p) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-gosselin-2p/workspace) |
+| 🥈 | WingertCNN | 0.587 ± 0.008 | 0.275 | 656,681 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-gosselin-2p/workspace) |
+| 🥉 | StateNet | 0.584 ± 0.023 | 0.278 | 632,607 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-gosselin-2p/workspace) |
+
+
 ## Setup
 
 ```python

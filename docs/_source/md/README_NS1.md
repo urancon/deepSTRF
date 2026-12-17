@@ -41,12 +41,13 @@
 
 ## Benchmark results
 
-|  **Model backbone**  | **Rank** |                 **Remarks**                  |     **Params / nrn**      |  **Perfs <br/>(CCraw / CCnorm) [%]**  |                                        **Paper (backbone)**                                         | 
-|:--------------------:|:--------:|:--------------------------------------------:|:-------------------------:|:-------------------------------------:|:---------------------------------------------------------------------------------------------------:|
-|       StateNet       |    🥇    |                   GRU, pop                   |          30,465           |              55.6 / 75.1              |                     [Rançon et al.](https://doi.org/10.1101/2025.01.08.631909)                      |          
-|     Transformer      |    🥈    |                     pop                      |          29,205           |              53.9 / 73.0              |                     [Rançon et al.](https://doi.org/10.1101/2025.01.08.631909)                      |          
-|        2D-CNN        |    🥉    |                     pop                      |          36,275           |              51.8 / 70.1              | [Pennington et al.](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1011110) |
+Top 3 of the [deepSTRF benchmark](benchmark.md): 7 architectures trained with one common recipe, 5 seeds each. Scores are on held-out test sounds: the median over neurons of the noise-corrected correlation (cc_norm) and of the raw correlation, as mean ± SD over the 5 seeds (raw cc: mean). Published models can be loaded in one line (see their Hugging Face page); the training curves and per-neuron scores of every run are on Weights & Biases.
 
+| Rank | Model | cc_norm | raw cc | Parameters | Weights | Training runs |
+|:---:|:---|:---:|:---:|---:|:---|:---:|
+| 🥇 | StateNet | 0.817 ± 0.007 | 0.723 | 38,843 | [deepSTRF/statenet-ns1](https://huggingface.co/deepSTRF/statenet-ns1) | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/statenet-ns1/workspace) |
+| 🥈 | WingertCNN | 0.773 ± 0.010 | 0.687 | 22,345 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/wingertcnn-ns1/workspace) |
+| 🥉 | Transformer | 0.755 ± 0.007 | 0.668 | 18,621 | not published | [W&B](https://wandb.ai/deepstrf-benchmark/benchmark/groups/transformer-ns1/workspace) |
 
 
 ## Setup
