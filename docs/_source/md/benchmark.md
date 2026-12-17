@@ -10,7 +10,7 @@ well exceed these numbers.
 - **Pretrained weights** of the best models: on the Hugging Face Hub, [huggingface.co/deepSTRF](https://huggingface.co/deepSTRF),
   loadable in one line ([list below](#published-models)).
 - **Training runs** of all 525 fits (curves, configurations, per-neuron test scores): on Weights & Biases,
-  [wandb.ai/deepstrf-benchmark/benchmark](https://wandb.ai/deepstrf-benchmark/benchmark), with a [guide to reading them](https://wandb.ai/deepstrf-benchmark/benchmark/reports/How-to-read-the-deepSTRF-benchmark-runs--VmlldzoxODQ1MDc4MA==).
+  [wandb.ai/deepstrf-benchmark/benchmark](https://wandb.ai/deepstrf-benchmark/benchmark?nw=71un62v7axy), with a [guide to reading them](https://wandb.ai/deepstrf-benchmark/benchmark/reports/How-to-read-the-deepSTRF-benchmark-runs--VmlldzoxODQ1MDc4MA==).
 
 ## Protocol
 

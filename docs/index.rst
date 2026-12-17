@@ -18,7 +18,7 @@ The :doc:`deepSTRF benchmark <_source/md/benchmark>` trains seven model
 architectures on fifteen training sets with one common recipe. Its best models
 are published on the Hugging Face Hub, and the training curves and per-neuron
 scores of all its runs are on
-`Weights & Biases <https://wandb.ai/deepstrf-benchmark/benchmark>`_.
+`Weights & Biases <https://wandb.ai/deepstrf-benchmark/benchmark?nw=71un62v7axy>`_.
 
 deepSTRF also works in the other direction: its **decoding** API reconstructs the
 sound from neural activity, with the same datasets, metrics and ``Fitter``. See

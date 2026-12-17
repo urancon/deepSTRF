@@ -34,7 +34,7 @@ deepSTRF is a community-oriented library for **system identification of sensory 
 
 - **Datasets.** A growing zoo of publicly available recordings (auditory cortex, midbrain, songbird auditory pallium, EEG, ...) behind a single `NeuralDataset` API with consistent NaN-sentinel handling for missing trials, optional `download=True` auto-download, and built-in selection / concatenation utilities.
 - **Models.** A unified four-slot template (`wav2spec → prefiltering → core → readout`) with reference implementations of widely used encoders (Linear, 2D-CNN, StateNet, DNet, Transformer, NRF) and the **AdapTrans** module of ON/OFF auditory adaptation.
-- **Benchmark and pretrained models.** Seven architectures benchmarked on fifteen training sets with one common recipe ([results](https://deepstrf.readthedocs.io/en/latest/_source/md/benchmark.html)); the best models are published on the [Hugging Face Hub](https://huggingface.co/deepSTRF), and the training runs on [Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark).
+- **Benchmark and pretrained models.** Seven architectures benchmarked on fifteen training sets with one common recipe ([results](https://deepstrf.readthedocs.io/en/latest/_source/md/benchmark.html)); the best models are published on the [Hugging Face Hub](https://huggingface.co/deepSTRF), and the training runs on [Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark?nw=71un62v7axy).
 - **Metrics.** NaN-aware Pearson, FVE, Schoppe-normalized correlation, signal/noise power, coherence — all functional and `torch.compile`-friendly.
 - **Training utility.** A thin opt-in `Fitter` (~150 lines) for early-stopping + best-checkpoint training, on top of the canonical PyTorch loop.
 - **Decoding.** The reverse direction — reconstructing the sound from neural activity — with decoder models, decoding metrics and the same `Fitter` (see [above](#-new-decoding--reconstruct-the-sound-from-neural-activity)).
@@ -158,7 +158,7 @@ Runnable notebooks live under [`examples/`](examples/) — each opens in Colab i
 
 ## 🏁 Benchmark
 
-Seven architectures (Linear, LN, NRF, WingertCNN, Transformer, StateNet, ICNet) trained with one common recipe on fifteen training sets, five seeds each. Scores: median over neurons of the noise-corrected correlation (cc_norm) on held-out test sounds, mean ± SD over seeds. Best model of each dataset below; all architectures, the protocol and every published model are on the [benchmark page](https://deepstrf.readthedocs.io/en/latest/_source/md/benchmark.html), and the training runs on [Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark).
+Seven architectures (Linear, LN, NRF, WingertCNN, Transformer, StateNet, ICNet) trained with one common recipe on fifteen training sets, five seeds each. Scores: median over neurons of the noise-corrected correlation (cc_norm) on held-out test sounds, mean ± SD over seeds. Best model of each dataset below; all architectures, the protocol and every published model are on the [benchmark page](https://deepstrf.readthedocs.io/en/latest/_source/md/benchmark.html), and the training runs on [Weights & Biases](https://wandb.ai/deepstrf-benchmark/benchmark?nw=71un62v7axy).
 
 | Dataset | Best model | cc_norm | Weights |
 |:---|:---|:---:|:---|
